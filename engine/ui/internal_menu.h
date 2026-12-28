@@ -59,6 +59,7 @@ struct MenuCommand {
 // Was das Spiel dem Menü in diesem Bild an Eingaben gibt, die UiInput nicht kennt.
 struct MenuKeys {
     bool next_tab = false, prev_tab = false;  // Bild ab, Tabulator / Bild auf, Umschalt und Tabulator
+    bool shift = false;                       // Umschalt gehalten (Shift+Pfeil auf der Zeile item_type: Schritte zu 100)
     int wheel = 0;                            // Rasten des Mausrads, positiv nach oben
     int captured = 0;                         // Taste, die die Tastenfangzeile aufnimmt (0: keine)
 };
@@ -158,6 +159,8 @@ private:
     void after();
     void persist();
     bool number_row() const;
+    bool on_item_type() const;      // die gewählte Zeile ist "Item type number" des Reiters Cheats
+    void step_item_type(int delta);  // Shift+Pfeil dort: um delta (100) weiter, getippte Ziffern als Basis
     void commit_edit();
     void keyboard(const UiInput& in, const MenuKeys& keys);
     void capture_key(int vk);

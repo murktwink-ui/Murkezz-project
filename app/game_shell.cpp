@@ -1135,6 +1135,7 @@ MenuKeys GameShell::menu_input(bool may_open, bool keys, int wheel) {
     else if (toggle)
         log_line("Menü: hier nicht (Karte, Questbuch, Esc-Menü oder Beitritt)");
     menu_.set_developer(cheats_.developer && !net_->in_session());
+    out.shift = sf_.shift || (keys && window_->key_down(VK_SHIFT));
     if (!menu_.is_open()) return out;
     load_menu_places();
     // Tabulator wie die Rad-Tasten: eine Flanke je Bild, mit Umschalt rückwärts.

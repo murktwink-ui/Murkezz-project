@@ -350,6 +350,79 @@ SACRED_TEST(internal_menu_item_typing) {
           "Esc bricht die Zahleneingabe ab, das Menü bleibt");
 }
 
+// Gegenstand, Typnummer: Umschalt+Pfeil springt um 100, Pfeile ohne Umschalt weiter um 1, Grenzen halten.
+SACRED_TEST(internal_menu_item_type_shift) {
+    MenuRig rig;
+    open_developer(rig);
+    select_cheat_row(rig, "item_type");
+    const auto arrows = [&rig](bool right, bool shift) {
+        MenuKeys keys;
+        keys.shift = shift;
+        rig.keys = keys;
+        UiInput in;
+        in.key_right = right;
+        in.key_left = !right;
+        rig.in = in;
+        rig.frame(-1, -1, Press::No);
+    };
+    const auto typed = [&rig](const char* digits) {
+        UiInput in;
+        in.typed = digits;
+        rig.in = in;
+        rig.frame(-1, -1, Press::No);
+    };
+    check(rig.menu.value("item_type") == 3015, "Vorgabe 3015");
+    arrows(true, true);
+    check(rig.menu.value("item_type") == 3115 && rig.menu.typing().empty() && rig.menu.take_commands().empty(),
+          "Umschalt+rechts: 3115, kein Befehl");
+    arrows(false, true);
+    check(rig.menu.value("item_type") == 3015, "Umschalt+links: zurück auf 3015");
+    arrows(true, false);
+    check(rig.menu.value("item_type") == 3016, "Pfeil rechts ohne Umschalt: weiter um 1");
+    arrows(false, false);
+    check(rig.menu.value("item_type") == 3015, "Pfeil links ohne Umschalt: um 1 zurück");
+    rig.menu.set_value("item_type", 50);
+    arrows(false, true);
+    check(rig.menu.value("item_type") == 0, "Umschalt+links hält an der Grenze 0");
+    rig.menu.set_value("item_type", 999950);
+    arrows(true, true);
+    check(rig.menu.value("item_type") == 999999, "Umschalt+rechts hält an der Grenze 999999");
+    rig.menu.set_value("item_type", 3015);
+    typed("4776");
+    arrows(true, true);
+    check(rig.menu.value("item_type") == 4876 && rig.menu.typing().empty(),
+          "Umschalt+rechts mit getippten Ziffern: 4776 + 100");
+    // Runter zu "Gegenstand geben" bleiben die Ziffern: Enter gibt die getippte Nummer.
+    typed("1234");
+    UiInput down;
+    down.key_down = true;
+    rig.in = down;
+    rig.frame(-1, -1, Press::No);
+    check(rig.menu.value("item_type") == 1234 && rig.menu.typing().empty(),
+          "Pfeil ab von der Typnummer: Ziffern übernommen");
+    UiInput enter;
+    enter.key_enter = true;
+    rig.in = enter;
+    rig.frame(-1, -1, Press::No);
+    std::vector<MenuCommand> c = rig.menu.take_commands();
+    check(c.size() == 1 && c[0].cheat.kind == CheatKind::Item && c[0].cheat.value == 1234,
+          "Gegenstand 1234 geben");
+    // Klick auf "Gegenstand geben" mit getippten Ziffern gibt ebenfalls diese Nummer.
+    select_cheat_row(rig, "item_type");
+    typed("777");
+    check(rig.click_row("item_give"), "Zeile Gegenstand geben liegt da");
+    c = rig.menu.take_commands();
+    check(c.size() == 1 && c[0].cheat.kind == CheatKind::Item && c[0].cheat.value == 777 &&
+              rig.menu.value("item_type") == 777,
+          "Klick auf Gegenstand geben: getippte 777");
+    // Auf anderen Zahlenzeilen bleibt Umschalt ohne Wirkung: Tempo weiter um 1 (Vorgabe 1 aus Cheats{}).
+    select_cheat_row(rig, "speed");
+    arrows(true, true);
+    c = rig.menu.take_commands();
+    check(c.size() == 1 && c[0].cheat.kind == CheatKind::Speed && c[0].cheat.value == 2,
+          "Umschalt+rechts auf Tempo: weiter um 1");
+}
+
 SACRED_TEST(internal_menu_teleport_developer) {
     MenuRig rig;
     open_developer(rig);
