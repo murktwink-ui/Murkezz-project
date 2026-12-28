@@ -5,6 +5,7 @@
 // Quelltext stehen keine Spieltexte.
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,7 @@ namespace sacred {
 struct GameData;
 struct HeroCombo;
 struct ItemValues;
+class TextTable;
 }  // namespace sacred
 namespace sacred::game {
 struct InventoryItem;
@@ -91,6 +93,33 @@ StatsView stats_view(const game::HeroCharacter& hero);
 // The description of a combo (0x581550): a line per step that holds an art, "name: level"; with_time appends the
 // time it takes to be ready at its regeneration's speed (mode 3, the bar's tooltip; mode 2 is the combos page).
 std::vector<TipLine> combo_lines(const GameData& gd, const HeroCombo& c, bool with_time);
+
+// ---- Descriptions and tooltips of arts and skills (art_skill_tip.cpp) -------------------------------------------
+// Keys of the description texts in global.res, and with them in a text/<language>.txt of a mod:
+// "ART_DESC_<id>" for an art (1055, 68, ...) and "SKILL_DESC_<id>" for a skill (rules::SkillSlot::id, 1..33).
+// mods/murkezz-mod/README.md "Texte" describes both schemes.
+std::string art_desc_key(int id);
+std::string skill_desc_key(int id);
+// Description of an art: the text under ART_DESC_<id>. The two arts of the first mod version (1055, 68) keep the
+// numeric keys 60003/60004 of that version, which the tooltip falls back to. Empty when there is no text at all, so
+// an art without a description keeps the tooltip it has today.
+std::string art_description(const TextTable& texts, int id);
+// Description of a skill: SKILL_DESC_<id>; without that key the game's own description (9499 + id, named in
+// docs/PROGRESS_2026-12-27.md, not checked against the data here); without both a placeholder that names the missing
+// key, so a mod author sees what to add.
+std::string skill_description(const TextTable& texts, int id);
+// Tooltip of an art: its name with the remaining regeneration, the description, and one line with the parameters of
+// the rules (level, regeneration, and the damage factor or the duration). Words for level, regeneration and damage
+// come from global.res (1070, 1107, 1176, unit 1146), the word for a duration from UI_ART_DURATION.
+std::vector<TipLine> art_tooltip(const TextTable& texts, int id, int level, float remaining);
+// Tooltip of a skill of the character window: name (9399 + id), description, level.
+std::vector<TipLine> skill_tooltip(const TextTable& texts, int id, int level);
+// Tooltip of the open row "choose a new skill" (text 1099): SKILL_DESC_NEW, else the placeholder.
+std::vector<TipLine> new_skill_tooltip(const TextTable& texts);
+// The lines with every text wrapped to width (measure returns the width of a string), so a long description breaks
+// into several lines instead of running over the edge of the screen.
+std::vector<TipLine> wrap_tip_lines(const std::vector<TipLine>& lines, float width,
+                                    const std::function<float(const std::string&)>& measure);
 
 // Text einer global.res-Zahl (leer, wenn es ihn nicht gibt).
 std::string res_text(const GameData& gd, uint32_t number);

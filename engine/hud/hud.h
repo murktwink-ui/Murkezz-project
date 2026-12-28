@@ -122,6 +122,11 @@ public:
     bool showing_attributes() const { return show_attributes_; }
     // Lernmodus: die Liste zeigt die Fertigkeiten zur Wahl (docs/module-hud.md "Punkte verteilen").
     bool learning_skill() const { return learning_; }
+    // Tooltip of the last frame: the art on a slot of the bar or on the arts page (id, 0 without one), the skill under
+    // the pointer in the character window (id, 0 without one) and whether that was the open row for a new skill.
+    uint16_t tip_art() const { return tip_art_; }
+    int tip_skill() const { return tip_skill_; }
+    bool tip_skill_choice() const { return tip_skill_choice_; }
 
     // Ein Bild: Eingabe auswerten und zeichnen. day_minutes: Uhrzeit für die Scheibe (0..1440).
     // Ohne Renderer in ui nur die Logik; dann später draw() mit Renderer (gleicher Zustand, gleiche Tooltips).
@@ -144,6 +149,8 @@ private:
     void draw_equipment(Ui& ui, game::HeroCharacter& hero);
     void draw_stats(Ui& ui, game::HeroCharacter& hero);
     void draw_tooltip(Ui& ui, game::HeroCharacter& hero);
+    // The skill row under the pointer in the character window (hover of the description, hud.cpp).
+    void tip_skill_row(Ui& ui, const HudInput& in, game::HeroCharacter& hero);
     void draw_item(Ui& ui, uint32_t type, int cw, int ch, const RectF& dst, Anchor a, uint32_t tint = 0xffffffffu);
     // Gegenstand im Waffenplatz der Leiste, im Maßstab des Originals über den Rand hinaus; shift in x.
     void draw_slot_item(Ui& ui, const game::HeroCharacter& hero, uint32_t type, const RectF& slot, float shift);
@@ -187,6 +194,9 @@ private:
     bool original_frame_ = false;
     uint32_t tip_item_ = 0;
     std::string tip_text_;
+    uint16_t tip_art_ = 0;  // an art whose name, description and parameters the tooltip shows
+    int tip_skill_ = 0;
+    bool tip_skill_choice_ = false;  // the open row for a new skill instead of a learnt one
     std::vector<TipLine> tip_lines_;  // a tooltip of several lines at its top left corner
     float tip_x_ = 0, tip_y_ = 0;
     Anchor tip_anchor_ = Anchor::Center;

@@ -15,6 +15,7 @@
 // Eigene Festlegung: Verlauf von oben nach unten je Buchstabe und Kontur aus acht versetzten Kopien (für die
 // goldenen Einträge des Hauptmenüs, menus.md "The main menu").
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -83,5 +84,12 @@ private:
 
 // Entfernt Farbmarken "<...>" (für Breiten und Tests).
 std::string strip_tags(const std::string& s);
+
+// Plain word wrap for texts without colour marks (tooltips of arts and skills, hud): a word moves to the next line
+// when the line would grow past max_width, measured by measure in virtual pixels. A '\n' in the text starts a new
+// line (a mod's text file writes it as \n), an empty line stays empty, and a single word wider than max_width keeps
+// its own line instead of being cut. max_width <= 0 only splits at the '\n's.
+std::vector<std::string> wrap_text(const std::string& text, float max_width,
+                                   const std::function<float(const std::string&)>& measure);
 
 }  // namespace sacred
