@@ -7,3 +7,10 @@
 # Titel der Hauptkampagne im Hauptmenue. Originaltext: "Ancaria Campaign".
 # Wenn dieser Eintrag im Spiel steht, hat der Mod ueber -mods geladen.
 UI_MAINMENU_CAMPAIGN_SACRED=Oskolochny Krai — Murkezz test
+
+# --- BARD PROTOTYPES (Murkezz-Mod, Aufgabe 2) ---------------------------------
+# Рапира барда на базе 1724 (SWORD_BASTARD.GRN), лютня на базе 1732 (BOW_SHORT.GRN).
+# Ключ — номер типа (sacred_hash_number): отображаемое имя в инвентаре/тултипе.
+# Внутреннее имя в Weapon.csv (BardRapier/BardLute) в игре не показывается.
+1724=Bard Rapier — Murkezz test
+1732=Bard Lute — Murkezz test

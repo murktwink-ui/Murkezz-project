@@ -1,0 +1,9 @@
+# Zeilen fuer PAK/Weapon.pak: id = Item-Typ, Spalten = Feldnamen (docs/mods.md, Abschnitt "Tabellen").
+# Murkezz-Mod, Aufgabe 2: тестовые рапиру барда и лютню на существующих базовых типах.
+# 1724 = SWORD_BASTARD.GRN (бастард-меч, родитель 7901), категория 5, тон 500; 7901: урон 21-23, A 5, D 2, цена 1120, вид 1, 1x3.
+# 1732 = BOW_SHORT.GRN (короткий лук), категория 5, вид 7 (двуручный, дальний бой); вор 313 держит его слева.
+# Меняем только урон/A/D/цену/требования/внутреннее имя; вид, размер, флаги, бонусы, сокеты оставляем оригинальные (пустые клетки).
+# required_level=1, required_*=0, skill=0: герой 1 уровня любого класса может надеть (кроме лютни для гнома/демона: вид 7 запрещён, как луки).
+id,name,damage_min_0,damage_max_0,attack,defense,price,required_level,required_0,required_1,required_2,required_3,skill,skill_level
+1724,BardRapier,25,32,8,3,1500,1,0,0,0,0,0,0
+1732,BardLute,15,22,6,2,1200,1,0,0,0,0,0,0
