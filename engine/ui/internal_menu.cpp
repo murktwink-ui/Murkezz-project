@@ -269,7 +269,8 @@ constexpr Text kHints[] = {
      "Extra der Engine, nie im Original-Modus. Eine Truhendatei, die alle Helden dieses Kontos teilen."},
     {"shared_chest_open", "Click a backpack item to put it in, click a chest item to take it out. Not in a fight.",
      "Gegenstand im Rucksack anklicken legt ihn ein, in der Truhe anklicken nimmt ihn heraus. Nicht im Kampf."},
-    {"item_type", "Type digits, then Enter or Give the item.", "Ziffern tippen, dann Enter oder Gegenstand geben."},
+    {"item_type", "Digits, Enter or Give the item. Shift+arrows: ±100.",
+     "Ziffern, Enter oder Gegenstand geben. Umschalt+Pfeile: ±100."},
     {"speed", "1 to 10, type digits and Enter for an exact value.",
      "1 bis 10, Ziffern und Enter für einen genauen Wert."},
     {"arts", "Cannot be undone in this game.", "Lässt sich in diesem Spiel nicht zurücknehmen."},
@@ -650,6 +651,19 @@ bool InternalMenu::number_row() const {
     return menu_.row() < int(r.size()) && r[size_t(menu_.row())]->kind == Kind::Number;
 }
 
+bool InternalMenu::on_item_type() const {
+    const std::vector<const Entry*> r = menu_.rows();
+    return menu_.row() < int(r.size()) && std::string(r[size_t(menu_.row())]->id) == "item_type";
+}
+
+// Shift+Pfeil auf der Zeile "Item type number": um 100 weiter statt um 1. Basis sind die getippten Ziffern,
+// wenn welche stehen, sonst der gespeicherte Wert; set_value hält die Grenzen der Zeile (0 bis 999999).
+void InternalMenu::step_item_type(int delta) {
+    const int base = edit_.empty() ? menu_.value("item_type") : std::atoi(edit_.c_str());
+    edit_.clear();
+    set_value("item_type", base + delta);
+}
+
 void InternalMenu::commit_edit() {
     if (edit_.empty()) return;
     const std::vector<const Entry*> r = menu_.rows();
@@ -716,6 +730,8 @@ InternalMenu::Layout InternalMenu::layout(Ui& ui) const {
 void InternalMenu::click_row(Ui& ui, const Layout& lay, size_t i) {
     const Entry& e = *menu_.rows()[i];
     if (menu_.capturing()) menu_.nav(Nav::Back);
+    // "Gegenstand geben" mit getippten Ziffern auf der Zeile darüber: diese Nummer geben, nicht die alte.
+    if (std::string(e.id) == "item_give" && !edit_.empty() && on_item_type()) commit_edit();
     if (menu_.row() != int(i)) edit_.clear();
     select_row(int(i));
     if (e.kind != Kind::Number && e.kind != Kind::Choice) {
@@ -792,11 +808,24 @@ void InternalMenu::keyboard(const UiInput& in, const MenuKeys& keys) {
         if (in.key_backspace && !edit_.empty()) edit_.pop_back();
     }
     if (in.key_enter && !edit_.empty()) return commit_edit();
-    if (in.key_up || in.key_down || keys.next_tab || keys.prev_tab) edit_.clear();
+    const bool item_row = on_item_type();
+    if (in.key_up || in.key_down || keys.next_tab || keys.prev_tab) {
+        // Von der Zeile "Item type number" hinunter zu "Gegenstand geben" bleiben die getippten Ziffern
+        // (Enter auf der nächsten Zeile gibt sie); sonst verfallen sie wie bisher (Esc bricht überall ab).
+        if ((in.key_up || in.key_down) && item_row && !edit_.empty())
+            commit_edit();
+        else
+            edit_.clear();
+    }
     if (in.key_up) press(Nav::Up);
     if (in.key_down) press(Nav::Down);
-    if (in.key_left) press(Nav::Left);
-    if (in.key_right) press(Nav::Right);
+    if (keys.shift && item_row && (in.key_left || in.key_right)) {
+        if (in.key_left) step_item_type(-100);
+        if (in.key_right) step_item_type(100);
+    } else {
+        if (in.key_left) press(Nav::Left);
+        if (in.key_right) press(Nav::Right);
+    }
     if (in.key_enter) press(Nav::Activate);
     if (keys.next_tab) press(Nav::NextTab);
     if (keys.prev_tab) press(Nav::PrevTab);
