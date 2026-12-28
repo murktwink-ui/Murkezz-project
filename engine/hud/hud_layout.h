@@ -107,5 +107,11 @@ constexpr int kStatsPlusCount = 8;
 inline RectF stats_plus(int i) {
     return RectF{kStatsWindow.x + 232, 72 + kStatsStep * float(i), 16, 16};
 }
+// Zeile i der Liste (Attribute, Fertigkeiten, Wahl) über die ganze Breite: der Zeiger darauf zeigt die
+// Beschreibung. Zwei Pixel über der Grundlinie der gezeichneten Zeile, damit die Attribut- und die
+// Fertigkeitenliste dieselbe Fläche haben.
+inline RectF stats_row(int i) {
+    return RectF{kStatsWindow.x + 4, kStatsWindow.y + kStatsRowList - 2 + kStatsStep * float(i), 244, kStatsStep};
+}
 
 }  // namespace sacred::hud

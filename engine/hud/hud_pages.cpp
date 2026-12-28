@@ -117,7 +117,9 @@ bool Hud::frame_arts_page(Ui& ui, const HudInput& in, game::HeroCharacter& hero,
     const ArtSpot* spot = art_spot_at(spots, vx - kBackpackWindow.x, vy - kBackpackWindow.y);
     const HeroArt* art = spot ? game::find_art(hero, spot->id) : nullptr;
     if (spot) {
-        tip_text_ = hero.data().texts.text_by_name(std::to_string(game::art_name_text(spot->id)));
+        // Name, Beschreibung und Werte der Kunst (hud_text.h, art_tooltip); eine noch nicht gelernte Kunst zeigt die
+        // Werte der Stufe 1, wie sie sie hätte.
+        tip_art_ = spot->id;
         tip_x_ = kBackpackWindow.x + spot->x + 70;
         tip_y_ = kBackpackWindow.y + spot->y + 32;
         tip_anchor_ = kBagAnchor;

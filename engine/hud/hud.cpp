@@ -82,6 +82,19 @@ std::string two(int a, int b) {
     return std::to_string(a) + "/" + std::to_string(b);
 }
 
+// Level of a skill of the hero as the character window shows it (with the share of the items), 0 when he has it not.
+int skill_level(const game::HeroCharacter& hero, int id) {
+    for (const rules::SkillSlot& s : hero.block().skills)
+        if (s.id == id) return s.level;
+    return 0;
+}
+
+// Width of a tooltip's text in virtual pixels: readable lines, but never wider than the screen leaves room for.
+float tip_text_width(const UiScale& us) {
+    const float screen = float(us.screen_w) / us.scale;
+    return std::min(420.0f, std::max(160.0f, screen - 48.0f));
+}
+
 // Erster Trank der Gürtelart (1..5) im Raster, Zeile für Zeile (0x5DA8C0), 0 wenn keiner.
 uint32_t potion_of_kind(const game::HeroInventory& inv, int kind) {
     const rules::InventoryGrid& g = inv.backpack();
@@ -262,6 +275,9 @@ HudFrame Hud::frame(Ui& ui, const HudInput& in, game::HeroCharacter& hero, doubl
 
     tip_item_ = 0;
     tip_text_.clear();
+    tip_art_ = 0;
+    tip_skill_ = 0;
+    tip_skill_choice_ = false;
     tip_lines_.clear();
     const bool press = in.left_pressed || in.right_pressed;
     bool used = false;
@@ -296,8 +312,7 @@ HudFrame Hud::frame(Ui& ui, const HudInput& in, game::HeroCharacter& hero, doubl
         if (const uint16_t id = hero.art_bar().ids[i]; game::is_combo_slot(id)) {
             tip_combo(hero, id - kComboId, art_slot(i));
         } else if (const HeroArt* a = game::find_art(hero, id)) {
-            tip_text_ = hero.data().texts.text_by_name(std::to_string(game::art_name_text(a->id)));
-            if (a->remaining > 0.01f) tip_text_ += " (" + std::to_string(int(std::ceil(a->remaining))) + " s)";
+            tip_art_ = a->id;
             tip_x_ = art_slot(i).x + 32;
             tip_y_ = art_slot(i).y - 20;
             tip_anchor_ = kBarA;
@@ -330,6 +345,7 @@ HudFrame Hud::frame(Ui& ui, const HudInput& in, game::HeroCharacter& hero, doubl
         }
         used = press;
     }
+    tip_skill_row(ui, in, hero);
     // Ausrüstung
     if (!used && inventory_ && over(Panel::Equipment, kEquipmentWindow)) {
         for (int s = 0; s < 18; ++s) {
@@ -863,9 +879,37 @@ void Hud::draw_stats(Ui& ui, game::HeroCharacter& hero) {
     text(gold, 128, kStatsRowGold, TextAlign::Center, 0xffffffffu);
 }
 
+// Die Zeile der Liste unter dem Zeiger: der Tooltip nennt Name, Beschreibung (ART_DESC_/SKILL_DESC_) und Werte. Die
+// offene Zeile "neue Fertigkeit wählen" (Text 1099) zeigt ihren eigenen Text.
+void Hud::tip_skill_row(Ui& ui, const HudInput& in, game::HeroCharacter& hero) {
+    if (!stats_ || show_attributes_ || in.mouse_x < 0 || in.mouse_y < 0) return;
+    const std::vector<int> open = learning_ ? hero.learnable_skills() : std::vector<int>();
+    const std::vector<rules::SkillSlot>& held = hero.sheet().skills;
+    const size_t rows = learning_ ? open.size() : held.size();
+    for (size_t i = 0; i < rows && i < 8; ++i) {
+        const RectF row = stats_row(int(i));
+        if (!panel_contains(ui.scale(), Panel::Stats, row, in.mouse_x, in.mouse_y)) continue;
+        tip_skill_ = learning_ ? open[i] : held[i].id;
+        tip_x_ = kStatsWindow.x - 12;  // links neben dem Fenster: die Liste bleibt frei
+        tip_y_ = row.y + 4;
+        tip_anchor_ = kStA;
+        return;
+    }
+    // Der erste freie Platz, solange eine Wahl offen ist (0x6A9790): er bietet eine neue Fertigkeit an.
+    if (!learning_ && hero.skills_to_learn() > 0 && held.size() < 8) {
+        const RectF row = stats_row(int(held.size()));
+        if (!panel_contains(ui.scale(), Panel::Stats, row, in.mouse_x, in.mouse_y)) return;
+        tip_skill_choice_ = true;
+        tip_x_ = kStatsWindow.x - 12;
+        tip_y_ = row.y + 4;
+        tip_anchor_ = kStA;
+    }
+}
+
 void Hud::draw_tooltip(Ui& ui, game::HeroCharacter& hero) {
     std::vector<TipLine> lines;
     bool centered = false;
+    const TextTable& texts = hero.data().texts;
     if (!tip_lines_.empty()) {
         lines = tip_lines_;
     } else if (tip_item_) {
@@ -874,7 +918,20 @@ void Hud::draw_tooltip(Ui& ui, game::HeroCharacter& hero) {
     } else if (!tip_text_.empty()) {
         lines.push_back({tip_text_, 0xffffffffu});
         centered = true;  // Stil 0x209: Punkt ist die Mitte
+    } else if (tip_art_) {
+        const HeroArt* art = game::find_art(hero, tip_art_);
+        const int level = art ? std::max(1, int(art->level) + int(art->temp_level)) : 1;
+        lines = art_tooltip(texts, tip_art_, level, art ? art->remaining : 0.0f);
+    } else if (tip_skill_choice_) {
+        lines = new_skill_tooltip(texts);
+    } else if (tip_skill_) {
+        lines = skill_tooltip(texts, tip_skill_, skill_level(hero, tip_skill_));
     }
+    // Long descriptions break at the width of the screen instead of running over its edge; the lines are measured in
+    // the way the box draws them.
+    if (ui.renderer() && (tip_art_ || tip_skill_ || tip_skill_choice_))
+        lines = wrap_tip_lines(lines, tip_text_width(ui.scale()),
+                               [&](const std::string& s) { return ui.text_width(s, font1()); });
     draw_tip_box(ui, *images_, lines, tip_x_, tip_y_, tip_anchor_, centered);
 }
 
@@ -882,11 +939,17 @@ void draw_tip_box(Ui& ui, const HudImages& img, const std::vector<TipLine>& line
                   bool centered) {
     if (lines.empty()) return;
     const UiScale& us = ui.scale();
+    constexpr float kLineStep = 20;  // Zeilenabstand des Kastens in virtuellen Pixeln
     const TextStyle st = font1();
+    const float sw = float(us.screen_w) / us.scale, sh = float(us.screen_h) / us.scale;
+    // Mehr Zeilen als der Schirm fasst: die letzten werden zu "…", damit der Kasten zwischen den Rändern bleibt.
+    const size_t fit = std::max<size_t>(1, size_t(std::floor((sh - 36.0f) / kLineStep)));
+    const size_t shown = std::min(lines.size(), fit);
+    const bool cut = shown < lines.size();
     float w = 0;
-    for (const TipLine& l : lines) w = std::max(w, ui.text_width(l.text, st));
-    w += 8;
-    const float h = 20.0f * float(lines.size()) + 4;
+    for (size_t i = 0; i < shown && !(cut && i + 1 == shown); ++i) w = std::max(w, ui.text_width(lines[i].text, st));
+    w = std::min(w + 8, std::max(24.0f, sw - 32.0f));
+    const float h = kLineStep * float(shown) + 4;
     // Lage auf dem Schirm, 16 virtuelle Pixel innerhalb des Schirms (Stilbit 8).
     const RectF anchor = us.place(RectF{x, y, 0, 0}, a);
     float sx = anchor.x / us.scale, sy = anchor.y / us.scale;
@@ -894,7 +957,6 @@ void draw_tip_box(Ui& ui, const HudImages& img, const std::vector<TipLine>& line
         sx -= w * 0.5f;
         sy -= h * 0.5f;
     }
-    const float sw = float(us.screen_w) / us.scale, sh = float(us.screen_h) / us.scale;
     sx = std::clamp(sx, 16.0f, std::max(16.0f, sw - 16 - w));
     sy = std::clamp(sy, 16.0f, std::max(16.0f, sh - 16 - h));
     const Anchor tl = Anchor::TopLeft;
@@ -912,8 +974,14 @@ void draw_tip_box(Ui& ui, const HudImages& img, const std::vector<TipLine>& line
         draw_piece(ui, img, 55, RectF{sx + w - 24, sy + h - 8, 0, 0}, tl, 0xffffffffu, BlendMode::Alpha, kFlipY);
         draw_piece(ui, img, 55, RectF{sx - 13, sy + h - 8, 0, 0}, tl, 0xffffffffu, BlendMode::Alpha, kFlipX | kFlipY);
     }
-    for (size_t i = 0; i < lines.size(); ++i)
-        ui.text(lines[i].text, font1(lines[i].color), sx + 4, sy + 17 + 20.0f * float(i), TextAlign::Left, 1.0f, tl);
+    for (size_t i = 0; i < shown; ++i) {
+        if (cut && i + 1 == shown) {
+            ui.text("…", font1(), sx + 4, sy + 17 + kLineStep * float(i), TextAlign::Left, 1.0f, tl);
+            break;
+        }
+        ui.text(lines[i].text, font1(lines[i].color), sx + 4, sy + 17 + kLineStep * float(i), TextAlign::Left, 1.0f,
+                tl);
+    }
 }
 
 void Hud::draw_cursor(Ui& ui, const game::HeroCharacter* hero, float mx, float my) {

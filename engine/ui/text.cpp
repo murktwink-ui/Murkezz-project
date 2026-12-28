@@ -308,4 +308,33 @@ void TextPainter::draw_lines(Renderer* r, const std::vector<TextLine>& lines, co
     }
 }
 
+std::vector<std::string> wrap_text(const std::string& text, float max_width,
+                                   const std::function<float(const std::string&)>& measure) {
+    std::vector<std::string> lines;
+    const bool measured = max_width > 0 && measure != nullptr;
+    for (size_t from = 0; from <= text.size();) {
+        size_t to = text.find('\n', from);
+        if (to == std::string::npos) to = text.size();
+        std::string line;
+        for (size_t i = from; i < to;) {
+            while (i < to && text[i] == ' ') ++i;
+            size_t end = text.find(' ', i);
+            if (end == std::string::npos || end > to) end = to;
+            const std::string word = text.substr(i, end - i);
+            i = end;
+            if (word.empty()) continue;
+            const std::string grown = line.empty() ? word : line + " " + word;
+            if (!line.empty() && measured && measure(grown) > max_width) {
+                lines.push_back(line);
+                line = word;
+            } else {
+                line = grown;
+            }
+        }
+        lines.push_back(line);
+        from = to + 1;
+    }
+    return lines;
+}
+
 }  // namespace sacred

@@ -218,7 +218,7 @@ Quellen, nur angesehen, nicht im Repo: das deutsche Let's Play https://www.youtu
 ## Offene Punkte
 
 - Waffensätze 2 bis 5 mit Tasten 1 bis 5, Kunstplätze aus `0xCA` lesen, Bearbeitungsmodus der Leiste.
-- Trefferchance, Schaden der Kunst, Bonusliste; Beschreibung einer Fertigkeit oder eines Attributs unter dem Zeiger; Pulsieren des "+" nach dem Aufstieg.
+- Trefferchance, Schaden der Kunst, Bonusliste; Beschreibung eines Attributs unter dem Zeiger; Pulsieren des "+" nach dem Aufstieg.
 - Einsammeln (Fenster fehlt). Schmiedefenster: module-smith.md.
 - Wahl des Heiltranks nach fehlendem Leben, Wirkung der übrigen Tränke.
 - Tooltip vollständig (Set, Bonuszeilen, Sockel, Verlangsamung), Sockelsymbole im Raster.
@@ -284,6 +284,15 @@ Test: `hud_pages` (Klicks in fünf Auflösungen, Zeiger, Kunstplatz, Schließen,
 ## Combos page and combat master (2026-12-23, card SAC-6007)
 
 Read in the GOG exe 2.28 and OpenSacred `arts.md`, checked against the running original (`tools/oracle/native/`, master type 317 at 3258,2851). Code: `engine/hud/combos_page.cpp`, `engine/hud/master_window.*`, `engine/game/combo_master.*`, `engine/interact/master.*`. Tests `hud_combos_page` and `hud_combat_master` (`tests/test_combo_master.cpp`) click through both in 1024x768, 1920x1080, 3840x2160 and 1280x1024; `SACRED_MASTER_SHOTS=<folder>` writes pictures.
+
+### Tooltips of arts and skills (`engine/hud/art_skill_tip.cpp`)
+
+The original has no description field for an art, and its character window leaves the description of a skill under the pointer out (section "Offene Punkte"). Both tooltips therefore take their text from keys of their own, which a mod writes into `text/<language>.txt`; the scheme is described in `mods/murkezz-mod/README.md` section "Texte".
+
+- Art (slot of the bar, spot of the arts page): name with the remaining regeneration (text 1146 behind the value), then `ART_DESC_<id>`, then the numeric key of the mod's first version (60003 for 1055, 60004 for 68), then nothing. The parameter line comes from the rules: `weapon_art_regeneration` and `art_percent(weapon_art_damage_factor)` for a weapon art, `spell_regeneration` and `spell_value(s, 0, L)` (the duration) for a spell; words 1070 (level), 1107 (regeneration), 1176 (damage), the duration's word from `UI_ART_DURATION` or English "Duration" (own decision, global.res has no such number this engine knows).
+- Skill (row of the character window, also the open row for a new skill, text 1099): name 9399 + id, then `SKILL_DESC_<id>`, then the game's own text 9499 + id (number from `docs/PROGRESS_2026-12-27.md`, not checked against the data here), then the placeholder `[SKILL_DESC_<id>]`.
+- Line breaks: `\n` in the text (the mod loader's `unescape`), long lines word-wrapped by `wrap_text` (`engine/ui/text.cpp`, measured with the tooltip's font) to at most 420 virtual pixels and to the screen minus its margins; more lines than the screen holds end in "…". The box itself (`draw_tip_box`) keeps a margin of 16 pixels to every edge.
+- Test `hud_art_skill_desc_keys`, `hud_skill_desc_choice`, `hud_art_tooltip_values`, `hud_tip_wrap` (`tests/test_art_skill_tip.cpp`): they read `mods/murkezz-mod/text/us.txt`, so no game data is needed, and check both key schemes, the fallbacks, the parameter line and the line breaks. Untested here: the picture of the tooltip in the running game.
 
 ### Combos page (`0x6BFCF0` layout, `0x6BF420` input, `0x6BF6F0` draw)
 
