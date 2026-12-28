@@ -319,6 +319,7 @@ ArtStyle art_style(int id) {
         case 1070:
         case 1074:
         case 1079:
+        case 1055:  // Murkezz bard rapier thrust: the generic hard hit at the record's distance
             return ArtStyle::Hardhit;
         case 1002:
         case 1040:
@@ -382,6 +383,7 @@ ArtStyle art_style(int id) {
         case 58:
         case 59:
         case 63:
+        case 68:  // Murkezz bard lute song: the generic spell cast, its pairs on the hero
             return ArtStyle::Spell;
         default: {
             ArtMotion m;

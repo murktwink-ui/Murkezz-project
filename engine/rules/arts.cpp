@@ -79,9 +79,10 @@ std::vector<int> shortening_skills(int id) {
     if (id == 1 || id == 28 || id == 29 || id == 33) s.push_back(18);
     if (id == 3 || id == 7 || in(id, 36, 42)) s.push_back(19);
     if (id == 43 || id == 1023 || id == 1025 || id == 1027 || in(id, 1029, 1041)) s.push_back(20);
+    // 1055 (Murkezz bard rapier) joins the neighbouring weapon arts shortened by skill 25.
     if (in(id, 1000, 1018) || id == 1020 || id == 1022 || id == 1024 || id == 1026 || id == 1028 ||
-        in(id, 1042, 1046) || id == 1054 || in(id, 1057, 1076) || in(id, 1078, 1080) || in(id, 1082, 1084) ||
-        id == 1089 || id == 1091 || id == 1092 || id == 1094 || in(id, 1097, 1103))
+        in(id, 1042, 1046) || id == 1054 || id == 1055 || in(id, 1057, 1076) || in(id, 1078, 1080) ||
+        in(id, 1082, 1084) || id == 1089 || id == 1091 || id == 1092 || id == 1094 || in(id, 1097, 1103))
         s.push_back(25);
     if (in(id, 1047, 1053)) {
         s.push_back(26);
