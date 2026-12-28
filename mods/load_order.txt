@@ -1,0 +1,3 @@
+# Ladereihenfolge (docs/mods.md): ein Mod-Ordner je Zeile, die oberste Zeile gewinnt bei Konflikten.
+# Leerzeilen und Zeilen mit '#' werden ignoriert.
+murkezz-mod
