@@ -43,7 +43,11 @@ std::vector<ClassSpots> classes_low() {
           {1058, 352, 128},
           {1059, 444, 160},
           {1057, 536, 128},
-          {1060, 444, 80}}},
+          {1060, 444, 80},
+          // Murkezz-Mod Aufgabe 3: provisional free spots for the bard arts on the Gladiator page
+          // (engine class 2 is the bard stand-in until a bard template exists).
+          {1055, 352, 16},
+          {68, 536, 16}}},
         {3, 1493, {{5, 8, 20},    {24, 60, 70},   {23, 8, 120},   {11, 60, 170},  {2, 136, 20},
                    {25, 188, 70}, {16, 136, 120}, {26, 188, 170}, {28, 264, 20},  {29, 316, 70},
                    {1, 264, 120}, {33, 316, 170}, {27, 392, 20},  {34, 444, 70},  {35, 392, 120},

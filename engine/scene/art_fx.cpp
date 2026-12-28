@@ -129,6 +129,7 @@ const ArtFxSpec kSpecs[] = {
     {1019, 1019, {Fx::BoltsSera}, {Fx::ImpactBlue}, kNone, kNone, {Fx::TrailRail}},
     {1020, 1020, kNone, kNone, {Fx::HitSera}, kNone, kNone},
     {1054, 1054, kNone, kNone, {Fx::HitSera}, kNone, kNone},
+    {1055, 1055, kNone, kNone, {Fx::HitSera}, kNone, kNone},  // Murkezz bard rapier thrust
     {1069, 1072, kNone, kNone, {Fx::HitSera}, kNone, kNone},
     {1000, 1001, kNone, kNone, {Fx::HitSera}, kNone, kNone},
     // ---- Seraphim: Zauber ----
