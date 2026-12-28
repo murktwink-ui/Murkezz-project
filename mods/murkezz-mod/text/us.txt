@@ -1,0 +1,9 @@
+# Texte fuer scripts/us/global.res (GOG-Fassung hat nur "us").
+# Format: schluessel=text  (Leerzeichen um '=' zaehlen nicht; '#' und ';' sind Kommentare).
+# Schluesel ist ein Name (z. B. UI_OK) oder eine Zahl (z. B. 1043 = Text 1043,
+# oder die Typnummer eines Gegenstands/Kreatur wie 7901).
+
+# --- ZAHLBARER TEST-PATCH (Murkezz-Mod) --------------------------------------
+# Titel der Hauptkampagne im Hauptmenue. Originaltext: "Ancaria Campaign".
+# Wenn dieser Eintrag im Spiel steht, hat der Mod ueber -mods geladen.
+UI_MAINMENU_CAMPAIGN_SACRED=Oskolochny Krai — Murkezz test
