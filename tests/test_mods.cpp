@@ -23,6 +23,7 @@
 #include "model/grn.h"
 #include "model/mdl.h"
 #include "mods/mod_set.h"
+#include "rules/item_rules.h"
 #include "script/assembler.h"
 #include "script/disasm.h"
 #include "script/script_tree.h"
@@ -595,6 +596,105 @@ SACRED_TEST_DATA(mods_text_and_tables) {
     check(orig.weapons.find(7901)->values.damage_min[0] == 21 && orig.texts.text_by_number(1043) == "Options",
           "ohne Mods wieder die Originalwerte");
     remove_tree(base);
+}
+
+// Weapon.csv-Zeile mit einem Item-Typ ohne Satz: legt einen neuen Satz in Weapon.pak an, statt die Zeile zu
+// überspringen (neue Typen aus tables/Items.csv, z. B. die drei Bard-Luten 17685..17687 des Murkezz-Mods).
+SACRED_TEST(mods_weapon_new_record) {
+    const std::string base = temp_dir("sacred_weapon_new");
+    remove_tree(base);
+    const std::string game = path_join(base, "game"), mods = path_join(base, "mods"), mod = path_join(mods, "m");
+    make_dirs(game);
+    write_text(path_join(mods, "load_order.txt"), "m\n");
+    write_text(path_join(mod, "tables/Weapon.csv"),
+               "id,name,weapon_kind,damage_min_0,damage_max_0,attack,defense,price\n"
+               "7901,Altklinge,1,40,48,3,2,900\n"
+               "17685,BardLuteHarfe,12,15,24,7,3,1800\n");
+
+    // Synthetische Weapon.pak: ein Satz (7901) mit Muster im Reserve-Block dahinter.
+    std::vector<uint8_t> file(0x100 + WeaponRecord::kSize + WeaponRecord::kReserveSize, 0);
+    file[0] = 'W';
+    file[1] = 'P';
+    file[2] = 'N';
+    file[3] = 8;
+    const uint32_t one = 1, id7901 = 7901;
+    std::memcpy(file.data() + 4, &one, 4);
+    std::memcpy(file.data() + 0x100 + 0x80, &id7901, 4);
+    for (size_t i = 0; i < WeaponRecord::kReserveSize; ++i)
+        file[0x100 + WeaponRecord::kSize + i] = uint8_t(0xA0 + i);
+
+    {
+        Vfs vfs(game, mods);  // macht die Mods zu den aktiven
+        check(apply_mod_rows_weapon(file) == 2, "beide Zeilen angewendet: Bestand gepatcht, neuer Satz angelegt");
+    }
+    Vfs none(game, "");
+
+    const WeaponTable t = WeaponTable::parse({file.data(), file.size()});
+    check(t.size() == 2, "Weapon.pak mit zwei Sätzen nach dem Anlegen");
+    const WeaponRecord* alt = t.find(7901);
+    check(alt && alt->name == "Altklinge" && alt->weapon_kind == 1 && alt->values.damage_min[0] == 40 &&
+              alt->values.damage_max[0] == 48 && alt->values.attack == 3 && alt->values.defense == 2 &&
+              alt->values.price == 900 && alt->reserve[0] == 0xA0 &&
+              alt->reserve[WeaponRecord::kReserveSize - 1] == uint8_t(0xA0 + WeaponRecord::kReserveSize - 1),
+          "bestehender Satz 7901 gepatcht, Reserve-Block unverändert");
+    const WeaponRecord* neu = t.find(17685);
+    check(neu && neu->id() == 17685 && neu->name == "BardLuteHarfe" && neu->weapon_kind == 12 &&
+              neu->values.damage_min[0] == 15 && neu->values.damage_max[0] == 24 && neu->values.attack == 7 &&
+              neu->values.defense == 3 && neu->values.price == 1800 && neu->raw[0x9C] == 15,
+          "neuer Satz 17685 (Lute, linke Hand) mit allen Werten aus der CSV-Zeile");
+    remove_tree(base);
+}
+
+// Murkezz-Mod, Aufgabe 6: drei Bard-Luten (17685..17687) auf fertigen Instrumenten-Modellen der Juggler
+// (Instrument_Harfe/Floete/Horn.GRN; das Spiel selbst hat keine Laute), alle weapon_kind 12 = linke Hand.
+// Zusammen mit der Rapier 1724 (kind 1, rechte Hand) tragbar.
+SACRED_TEST_DATA(mods_murkezz_lutes) {
+    const std::string mods = path_join(repo_dir(), "mods");
+    Vfs vfs(game_dir, mods);
+    const GameData gd = GameData::load(vfs);
+
+    const WeaponRecord* rapier = gd.weapons.find(1724);
+    check(rapier && rapier->weapon_kind == 1, "Rapier 1724 (BardRapier): kind 1, rechte Hand");
+    const WeaponRecord* lute = gd.weapons.find(1732);
+    check(lute && lute->weapon_kind == 12, "Lute 1732 (BardLute): kind 12 statt Bogen-kind 7, linke Hand");
+
+    struct LuteCase {
+        uint32_t type;
+        const char* model;
+        const char* name;
+        const char* title;
+        uint16_t dmin, dmax;
+        int16_t atk, def;
+        uint32_t price;
+    };
+    const LuteCase cases[] = {
+        {17685, "Instrument_Harfe.GRN", "BardLuteHarfe", "Bard Lute of the Harp \xE2\x80\x94 Murkezz test", 15, 24, 7, 3,
+         1800},
+        {17686, "Instrument_Floete.GRN", "BardLuteFloete", "Bard Lute of the Flute \xE2\x80\x94 Murkezz test", 12, 20, 6,
+         2, 1500},
+        {17687, "Instrument_Horn.GRN", "BardLuteHorn", "Bard Lute of the Horn \xE2\x80\x94 Murkezz test", 18, 27, 8, 4,
+         2100},
+    };
+    for (const LuteCase& c : cases) {
+        const WeaponRecord* w = gd.weapons.find(c.type);
+        check(w && w->weapon_kind == 12 && w->name == c.name && w->values.damage_min[0] == c.dmin &&
+                  w->values.damage_max[0] == c.dmax && w->values.attack == c.atk && w->values.defense == c.def &&
+                  w->values.price == c.price && w->values.required_level == 1,
+              std::string("Lute ") + c.name + ": Werte aus Weapon.csv (kind 12, linke Hand)");
+        check(gd.items[c.type].used && gd.items[c.type].name() == c.model,
+              std::string("Lute ") + c.name + ": neuer Item-Typ " + std::to_string(c.type) + " mit Modell " + c.model);
+        check(gd.texts.text_by_number(c.type) == c.title,
+              std::string("Lute ") + c.name + ": Anzeigename aus text/us.txt");
+    }
+
+    // Rapier rechts + Lute links gleichzeitig: slot_accepts schickt kind 12 nur nach links und kind 1 nur nach
+    // rechts; die Rapier ist nicht zweihändig, sodass clear_other_hand (hero_inventory.cpp) sie beim Anlegen
+    // der Lute in der linken Hand stehen lässt (und umgekehrt).
+    check(rules::slot_accepts(rules::kRightHand, rules::cat::Weapon, 1724, 1) &&
+              rules::slot_accepts(rules::kLeftHand, rules::cat::Weapon, 17685, 12) &&
+              !rules::slot_accepts(rules::kRightHand, rules::cat::Weapon, 17685, 12) && !rules::two_handed(1, 1724),
+          "Rapier rechts (1724) und Lute links (17685) sind gleichzeitig tragbar");
+    Vfs none(game_dir, "");
 }
 
 // Assembler: Rundreise über alle Funktionen eines Baums, dann Ersatz und neue Funktion über einen Mod.

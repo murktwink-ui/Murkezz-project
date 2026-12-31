@@ -15,6 +15,16 @@ UI_MAINMENU_CAMPAIGN_SACRED=Oskolochny Krai — Murkezz test
 1724=Bard Rapier — Murkezz test
 1732=Bard Lute — Murkezz test
 
+# --- BARD LUTE SAMPLES (Murkezz-Mod, Aufgabe 6) --------------------------------
+# Три уникальных образца лютни барда: новые типы 17685..17687 (Items.csv + Weapon.csv),
+# модели — готовые инструменты из игры (Instrument_Harfe/Floete/Horn.GRN, модели 0748/0746/0749;
+# в игре нет класса барда и своей лютни, четыре инструмента джаглеров — ближайшие готовые
+# модели). weapon_kind = 12: лютня в левой руке, вместе с рапирой 1724 (kind 1, правая рука).
+# Ключ — номер типа (sacred_hash_number): отображаемое имя в инвентаре/тултипе.
+17685=Bard Lute of the Harp — Murkezz test
+17686=Bard Lute of the Flute — Murkezz test
+17687=Bard Lute of the Horn — Murkezz test
+
 # --- BARD ARTS (Murkezz-Mod, Aufgabe 3) ---------------------------------------
 # Новые искусства в engine/rules/art_tables.inc: 1055 (рапира) и 68 (лютня), оба с
 # классовым битом 0x2 (см. README мода: Bard id 2 из концепта = стенд-ин Гладиатор).

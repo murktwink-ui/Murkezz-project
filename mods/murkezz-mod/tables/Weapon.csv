@@ -1,9 +1,21 @@
-# Zeilen fuer PAK/Weapon.pak: id = Item-Typ, Spalten = Feldnamen (docs/mods.md, Abschnitt "Tabellen").
+# Zeilen fuer PAK/Weapon.pak: id ist der Item-Typ (docs/mods.md, Abschnitt "Tabellen").
 # Murkezz-Mod, Aufgabe 2: тестовые рапиру барда и лютню на существующих базовых типах.
 # 1724 = SWORD_BASTARD.GRN (бастард-меч, родитель 7901), категория 5, тон 500; 7901: урон 21-23, A 5, D 2, цена 1120, вид 1, 1x3.
-# 1732 = BOW_SHORT.GRN (короткий лук), категория 5, вид 7 (двуручный, дальний бой); вор 313 держит его слева.
+# 1732 = BOW_SHORT.GRN (короткий лук), категория 5.
 # Меняем только урон/A/D/цену/требования/внутреннее имя; вид, размер, флаги, бонусы, сокеты оставляем оригинальные (пустые клетки).
-# required_level=1, required_*=0, skill=0: герой 1 уровня любого класса может надеть (кроме лютни для гнома/демона: вид 7 запрещён, как луки).
-id,name,damage_min_0,damage_max_0,attack,defense,price,required_level,required_0,required_1,required_2,required_3,skill,skill_level
-1724,BardRapier,25,32,8,3,1500,1,0,0,0,0,0,0
-1732,BardLute,15,22,6,2,1200,1,0,0,0,0,0,0
+# required_level=1, required_*=0, skill=0: герой 1 уровня любого класса может надеть (кроме лютни для гнома: вид 12 запрещён, как арбалеты).
+
+# --- BARD LUTE SAMPLES (Murkezz-Mod, Aufgabe 6) ---------------------------------
+# Три уникальных образца лютни: новые типы 17685..17687 (Items.csv), модели — готовые
+# инструменты из игры (Instrument_Harfe/Floete/Horn.GRN). weapon_kind = 12 (как арбалет):
+# лютня идёт в левую руку (slot_accepts), не двуручная в смысле clear_other_hand — поэтому
+# её можно носить вместе с рапирой 1724 (kind 1, правая рука): equip в левую руку не очищает
+# правую, equip рапиры в правую не очищает левую. Урон/A/D/цена у каждого образца свои.
+# 1732 (прототип лютни из Aufgabe 2) переведён с вида 7 (лук) на вид 12: лук-лютня могла
+# occupy правую руку при auto-equip и вытеснить рапиру; вид 12 всегда в левой руке.
+id,name,damage_min_0,damage_max_0,attack,defense,price,required_level,required_0,required_1,required_2,required_3,skill,skill_level,weapon_kind
+1724,BardRapier,25,32,8,3,1500,1,0,0,0,0,0,0,1
+1732,BardLute,15,22,6,2,1200,1,0,0,0,0,0,0,12
+17685,BardLuteHarfe,15,24,7,3,1800,1,0,0,0,0,0,0,12
+17686,BardLuteFloete,12,20,6,2,1500,1,0,0,0,0,0,0,12
+17687,BardLuteHorn,18,27,8,4,2100,1,0,0,0,0,0,0,12
