@@ -53,6 +53,8 @@ std::vector<Mat34> hung_world(const std::vector<GrnBone>& item_skeleton, const s
     const int hb = find_bone(host_skeleton, host_bone);
     if (hb < 0 || size_t(hb) >= host_world.size()) return {};
     int sb = socket.empty() ? -1 : find_bone(item_skeleton, socket);
+    if (sb < 0) sb = find_bone(item_skeleton, "Weapon_bone01");  // Vorgängername von Bone_weapon_01 in den
+    // Spieldaten (Instrumente der Gaukler): find_bone vergleicht ohne Groß-/Kleinschreibung
     if (sb < 0) sb = 0;  // Teil ohne Steckdose: an der Wurzel gehalten
     const Mat34 attach = strip_scale(host_world[size_t(hb)]) * inverse(strip_scale(item_bind[size_t(sb)]));
     std::vector<Mat34> out(item_bind.size());

@@ -405,6 +405,17 @@ SACRED_TEST(model_equipment_math) {
           "hung_world: Steckdose liegt auf dem Trägerknochen, die Haut-Matrix trägt keinen Maßstab");
     check(hung_world(sword, bind, "Bone_weapon_01", host, hw, "Fehlt").empty(),
           "hung_world: fehlender Trägerknochen gibt leer");
+    // Instrumente der Gaukler tragen die alte Steckdose Weapon_bone01 (vor der Umbenennung in
+    // Bone_weapon_01): Ohne den Fallback hinge eine Laute in der linken Hand an der Wurzel.
+    const std::vector<GrnBone> lute = {bone("__Root", 0), bone("Weapon_Bone01", 0)};
+    const std::vector<Mat34> hung_lute = hung_world(lute, bind, "Bone_weapon_02", host, hw, "Bip01 R Hand");
+    check(hung_lute.size() == 2 && std::fabs(hung_lute[1].m[3] - 10) < 1e-4f &&
+              std::fabs(hung_lute[1].m[7] - 20) < 1e-4f && std::fabs(hung_lute[1].m[11] - 30) < 1e-4f,
+          "hung_world: Weapon_bone01 als Fallback für Bone_weapon_02 (ohne Groß-/Kleinschreibung)");
+    const std::vector<GrnBone> plain = {bone("__Root", 0), bone("Eigener Knochen", 0)};
+    const std::vector<Mat34> hung_plain = hung_world(plain, bind, "Bone_weapon_01", host, hw, "Bip01 R Hand");
+    check(hung_plain.size() == 2 && std::fabs(hung_plain[1].m[3] - 15) < 1e-4f,
+          "hung_world: ohne jede Steckdose bleibt der Wurzel-Anker");
 }
 
 SACRED_TEST(model_vertex_light) {

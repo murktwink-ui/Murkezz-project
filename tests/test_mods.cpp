@@ -20,6 +20,7 @@
 #include "core/image_file.h"
 #include "gamedata/gamedata.h"
 #include "gamedata/table_fields.h"
+#include "game/hero_inventory.h"
 #include "model/grn.h"
 #include "model/mdl.h"
 #include "mods/mod_set.h"
@@ -598,8 +599,9 @@ SACRED_TEST_DATA(mods_text_and_tables) {
     remove_tree(base);
 }
 
-// Weapon.csv-Zeile mit einem Item-Typ ohne Satz: legt einen neuen Satz in Weapon.pak an, statt die Zeile zu
-// überspringen (neue Typen aus tables/Items.csv, z. B. die drei Bard-Luten 17685..17687 des Murkezz-Mods).
+// Weapon.csv-Zeilen mit Item-Typen ohne Satz: legen neue Sätze in Weapon.pak an, statt übersprungen zu werden
+// (neue Typen aus tables/Items.csv, z. B. die drei Bard-Luten 17685..17687 des Murkezz-Mods). Vorlage ist der
+// erste Satz mit weapon_kind 12; Nummer (+0x80) und Elterntyp (+0x24) der neuen Sätze stehen im Satz.
 SACRED_TEST(mods_weapon_new_record) {
     const std::string base = temp_dir("sacred_weapon_new");
     remove_tree(base);
@@ -609,39 +611,91 @@ SACRED_TEST(mods_weapon_new_record) {
     write_text(path_join(mod, "tables/Weapon.csv"),
                "id,name,weapon_kind,damage_min_0,damage_max_0,attack,defense,price\n"
                "7901,Altklinge,1,40,48,3,2,900\n"
-               "17685,BardLuteHarfe,12,15,24,7,3,1800\n");
+               "17685,BardLuteHarfe,12,15,24,7,3,1800\n"
+               "17686,BardLuteFloete,12,12,20,6,2,1500\n"
+               "0,Nix,1,1,2,0,0,10\n");
 
-    // Synthetische Weapon.pak: ein Satz (7901) mit Muster im Reserve-Block dahinter.
-    std::vector<uint8_t> file(0x100 + WeaponRecord::kSize + WeaponRecord::kReserveSize, 0);
-    file[0] = 'W';
-    file[1] = 'P';
-    file[2] = 'N';
-    file[3] = 8;
-    const uint32_t one = 1, id7901 = 7901;
-    std::memcpy(file.data() + 4, &one, 4);
-    std::memcpy(file.data() + 0x100 + 0x80, &id7901, 4);
-    for (size_t i = 0; i < WeaponRecord::kReserveSize; ++i)
-        file[0x100 + WeaponRecord::kSize + i] = uint8_t(0xA0 + i);
+    // Synthetische Weapon.pak: Satz 7901 (kind 1) und Satz 9999 als Vorlage (kind 12, Armbrust) mit je einem
+    // Muster im Reserve-Block; ohne Vorlage nur Satz 7901.
+    auto make_file = [](bool with_template) {
+        const size_t k_rec = WeaponRecord::kSize, k_res = WeaponRecord::kReserveSize;
+        const uint32_t count = with_template ? 2 : 1;
+        std::vector<uint8_t> file(0x100 + size_t(count) * (k_rec + k_res), 0);
+        file[0] = 'W';
+        file[1] = 'P';
+        file[2] = 'N';
+        file[3] = 8;
+        std::memcpy(file.data() + 4, &count, 4);
+        const uint32_t id7901 = 7901;
+        std::memcpy(file.data() + 0x100 + 0x80, &id7901, 4);
+        if (!with_template) {
+            for (size_t i = 0; i < k_res; ++i) file[0x100 + k_rec + i] = uint8_t(0xA0 + i);
+            return file;
+        }
+        uint8_t* rec = file.data() + 0x100 + k_rec;
+        const uint32_t id9999 = 9999, tflags = 0x1234, tprice = 777;
+        const float scale = 2.5f;
+        const uint16_t tbonus = 55;
+        std::memcpy(rec + 0x00, &scale, 4);
+        rec[0x1C] = 1;   // 1x3
+        rec[0x1D] = 3;
+        rec[0x1E] = 12;  // weapon_kind: Armbrust
+        std::memcpy(rec + 0x28, "Armbrust", 8);
+        std::memcpy(rec + 0x80, &id9999, 4);
+        std::memcpy(rec + 0x84, &tflags, 4);
+        std::memcpy(rec + 0x88, &tprice, 4);
+        rec[0x8C] = 9;  // gefüllter Sockel der Vorlage
+        std::memcpy(rec + 0xBA, &tbonus, 2);
+        const size_t res0 = 0x100 + 2 * k_rec;  // Reserve-Blöcke hinter beiden Sätzen
+        for (size_t i = 0; i < k_res; ++i) {
+            file[res0 + i] = uint8_t(0xA0 + i);
+            file[res0 + k_res + i] = uint8_t(0xB0 + i);
+        }
+        return file;
+    };
 
+    std::vector<uint8_t> file = make_file(true), bare = make_file(false);
+    const size_t before = file.size();
+    size_t changed = 0;
     {
         Vfs vfs(game, mods);  // macht die Mods zu den aktiven
-        check(apply_mod_rows_weapon(file) == 2, "beide Zeilen angewendet: Bestand gepatcht, neuer Satz angelegt");
+        changed = apply_mod_rows_weapon(file);
+        apply_mod_rows_weapon(bare);
     }
     Vfs none(game, "");
 
+    check(changed == 3, "drei Zeilen angewendet (Bestand, zwei neue Sätze; Nummer 0 übersprungen)");
+    check(file.size() == before + 2 * (WeaponRecord::kSize + WeaponRecord::kReserveSize),
+          "Puffer um genau 322 Byte je neuem Satz gewachsen");
+    // WeaponTable::parse prüft über read_fixed_header die genaue Größe: 0x100 + Anzahl * 322.
     const WeaponTable t = WeaponTable::parse({file.data(), file.size()});
-    check(t.size() == 2, "Weapon.pak mit zwei Sätzen nach dem Anlegen");
+    check(t.size() == 4, "Weapon.pak mit vier Sätzen nach dem Anlegen");
     const WeaponRecord* alt = t.find(7901);
     check(alt && alt->name == "Altklinge" && alt->weapon_kind == 1 && alt->values.damage_min[0] == 40 &&
               alt->values.damage_max[0] == 48 && alt->values.attack == 3 && alt->values.defense == 2 &&
               alt->values.price == 900 && alt->reserve[0] == 0xA0 &&
               alt->reserve[WeaponRecord::kReserveSize - 1] == uint8_t(0xA0 + WeaponRecord::kReserveSize - 1),
           "bestehender Satz 7901 gepatcht, Reserve-Block unverändert");
+    const WeaponRecord* tmpl = t.find(9999);
+    check(tmpl && tmpl->name == "Armbrust" && tmpl->weapon_kind == 12 && tmpl->values.price == 777 &&
+              tmpl->reserve[0] == 0xB0,
+          "Vorlage 9999 (Armbrust) unverändert");
     const WeaponRecord* neu = t.find(17685);
-    check(neu && neu->id() == 17685 && neu->name == "BardLuteHarfe" && neu->weapon_kind == 12 &&
+    check(neu && neu->id() == 17685 && neu->parent == 9999 && neu->name == "BardLuteHarfe" &&
+              neu->weapon_kind == 12 && neu->preview_scale == 2.5f && neu->values.flags == 0x1234 &&
+              neu->values.sockets[0] == 0 && neu->values.bonus_condition[0] == 0 &&
               neu->values.damage_min[0] == 15 && neu->values.damage_max[0] == 24 && neu->values.attack == 7 &&
               neu->values.defense == 3 && neu->values.price == 1800 && neu->raw[0x9C] == 15,
-          "neuer Satz 17685 (Lute, linke Hand) mit allen Werten aus der CSV-Zeile");
+          "neuer Satz 17685: Klon der Vorlage (Vorschau, flags) mit neuer Nummer (+0x80), Elterntyp (+0x24), "
+          "CSV-Werten, aber ohne Sockel und Boni der Vorlage");
+    const WeaponRecord* second = t.find(17686);
+    check(second && second->parent == 9999 && second->weapon_kind == 12 &&
+              second->values.damage_min[0] == 12 && second->values.price == 1500,
+          "zweiter neuer Satz 17686 ebenso angelegt");
+    const WeaponTable t2 = WeaponTable::parse({bare.data(), bare.size()});
+    const WeaponRecord* solo = t2.find(17685);
+    check(t2.size() == 3 && solo && solo->parent == 0 && solo->preview_scale == 0 && solo->weapon_kind == 12,
+          "ohne Vorlage kind 12: leerer neuer Satz mit Elterntyp 0");
     remove_tree(base);
 }
 
@@ -695,6 +749,60 @@ SACRED_TEST_DATA(mods_murkezz_lutes) {
               !rules::slot_accepts(rules::kRightHand, rules::cat::Weapon, 17685, 12) && !rules::two_handed(1, 1724),
           "Rapier rechts (1724) und Lute links (17685) sind gleichzeitig tragbar");
     Vfs none(game_dir, "");
+}
+
+// Aufgabe 6: Rapier (kind 1, rechte Hand) und Lute (kind 12, linke Hand) gleichzeitig tragen, in beiden
+// Reihenfolgen und über beide Wege (Rechtsklick im Rucksack, Ziehen an den Platz). kind 12 ist zweihändig
+// (rules::two_handed), aber das stört die Rapier nicht: Beim Anlegen in die linke Hand zählt nur, ob die Waffe
+// rechts zweihändig ist (clear_other_hand in hero_inventory.cpp), und die Rapier ist es nicht; beim Anlegen
+// der Rapier rechts ist deren Art 1 ebenso wenig zweihändig, sodass die Lute links stehen bleibt.
+SACRED_TEST(mods_murkezz_equip) {
+    auto make_item = [](uint32_t type, int kind) {
+        game::InventoryItem it;
+        it.type = type;
+        it.category = rules::cat::Weapon;
+        it.weapon_kind = kind;
+        it.size = {1, 3};
+        return it;
+    };
+    rules::RequirementInput who;
+    who.hero_class = rules::kGladiator;
+    {
+        game::HeroInventory inv(rules::kGladiator);
+        const uint32_t rapier = inv.add_item(make_item(1724, 1));
+        const uint32_t lute = inv.add_item(make_item(17685, 12));
+        check(rapier && lute, "beide Gegenstände im Rucksack");
+        check(inv.equip_from_backpack(rapier, who) == game::InventoryResult::Ok &&
+                  inv.equipped(rules::kRightHand) == rapier,
+              "Rechtsklick: Rapier 1724 in die rechte Hand");
+        check(inv.equip_from_backpack(lute, who) == game::InventoryResult::Ok &&
+                  inv.equipped(rules::kLeftHand) == lute && inv.equipped(rules::kRightHand) == rapier,
+              "Rechtsklick: Lute 17685 links dazu, Rapier bleibt rechts");
+    }
+    {
+        game::HeroInventory inv(rules::kGladiator);
+        const uint32_t rapier = inv.add_item(make_item(1724, 1));
+        const uint32_t lute = inv.add_item(make_item(17685, 12));
+        check(inv.equip_from_backpack(lute, who) == game::InventoryResult::Ok &&
+                  inv.equipped(rules::kLeftHand) == lute,
+              "Rechtsklick: Lute 17685 zuerst in die linke Hand");
+        check(inv.equip_from_backpack(rapier, who) == game::InventoryResult::Ok &&
+                  inv.equipped(rules::kRightHand) == rapier && inv.equipped(rules::kLeftHand) == lute,
+              "Rechtsklick: Rapier 1724 rechts dazu, Lute bleibt links");
+    }
+    {
+        game::HeroInventory inv(rules::kGladiator);
+        const uint32_t rapier = inv.add_item(make_item(1724, 1));
+        const uint32_t lute = inv.add_item(make_item(17686, 12));
+        check(inv.pick_up(lute) == game::InventoryResult::Ok &&
+                  inv.equip_held(rules::kLeftHand, who) == game::InventoryResult::Ok &&
+                  inv.equipped(rules::kLeftHand) == lute,
+              "Ziehen: Lute 17686 in die linke Hand");
+        check(inv.pick_up(rapier) == game::InventoryResult::Ok &&
+                  inv.equip_held(rules::kRightHand, who) == game::InventoryResult::Ok &&
+                  inv.equipped(rules::kRightHand) == rapier && inv.equipped(rules::kLeftHand) == lute,
+              "Ziehen: Rapier 1724 rechts dazu, Lute links bleibt");
+    }
 }
 
 // Assembler: Rundreise über alle Funktionen eines Baums, dann Ersatz und neue Funktion über einen Mod.
