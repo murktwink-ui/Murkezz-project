@@ -15,6 +15,48 @@ constexpr float kPi = 3.14159265f;
 constexpr size_t kMaxSystems = 192;
 constexpr uint32_t kSoundStatue = 7002;  // 0x4A9637: 0x6770E0(0x1B5A), die Kennung 7002
 
+// The bard's note glyph (ParticleLook::Note): two beamed eighth notes, white on transparent,
+// supersampled so the edges stay smooth. There is no such picture in texture.pak, so the engine
+// draws its own; the vertex colour tints it blue for the War Song.
+bool in_note_head(float px, float py, float cx, float cy) {
+    const float dx = px - cx, dy = py - cy, c = 0.949f, s = 0.315f;  // tilted by about -18 degrees
+    const float u = (dx * c + dy * s) / 9.0f, v = (-dx * s + dy * c) / 6.5f;
+    return u * u + v * v <= 1.0f;
+}
+
+bool in_beam(float px, float py) {
+    // The slanted band joining the stems: (27,17) (57,11) (57,19) (27,25), a convex quad.
+    const float qx[4] = {27, 57, 57, 27}, qy[4] = {17, 11, 19, 25};
+    int sign = 0;
+    for (int i = 0; i < 4; ++i) {
+        const int j = (i + 1) % 4;
+        const float cross = (qx[j] - qx[i]) * (py - qy[i]) - (qy[j] - qy[i]) * (px - qx[i]);
+        if (cross == 0.0f) continue;
+        const int s = cross > 0.0f ? 1 : -1;
+        if (sign == 0) sign = s;
+        if (s != sign) return false;
+    }
+    return true;
+}
+
+bool in_note(float px, float py) {
+    const bool stem = (px >= 27 && px <= 31 && py >= 17 && py <= 48) || (px >= 53 && px <= 57 && py >= 11 && py <= 42);
+    return stem || in_beam(px, py) || in_note_head(px, py, 20, 48) || in_note_head(px, py, 46, 42);
+}
+
+Image bard_note_image() {
+    Image img(64, 64);
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) {
+            int covered = 0;
+            for (int sy = 0; sy < 4; ++sy)
+                for (int sx = 0; sx < 4; ++sx)
+                    covered += in_note(x + (sx + 0.5f) / 4.0f, y + (sy + 0.5f) / 4.0f) ? 1 : 0;
+            img.at(x, y) = uint32_t(covered * 255 / 16) << 24 | 0xFFFFFFu;
+        }
+    return img;
+}
+
 bool iequal_hero(const std::string& s) {
     static const char kHero[] = "hero";
     if (s.size() != 4) return false;
@@ -40,13 +82,14 @@ bool particle_variant_supported(int variant) {
 const char* particle_texture(ParticleLook look) {
     static const char* const kNames[size_t(ParticleLook::Count)] = {
         "PARTICLE_SPARK02", "PARTICLE_SPARK06", "PARTICLE_SMOKE04", "PARTICLE_SPARK07",
-        "PARTICLE_GLOW01",  "PARTICLE_GLOW03",  "PARTICLE_CLOUD01"};
+        "PARTICLE_GLOW01",  "PARTICLE_GLOW03",  "PARTICLE_CLOUD01",  "MURKEZZ_BARD_NOTE"};
     return kNames[size_t(look)];
 }
 
 // Weiß mit Alphamaske (Rauch, Wolke) mischt nach Alpha, Farbe auf Schwarz (Funken, Glühen) addiert.
+// The note glyph is white on transparent and also mixes by alpha, so it reads as a solid sign.
 bool particle_additive(ParticleLook look) {
-    return look != ParticleLook::Smoke04 && look != ParticleLook::Cloud01;
+    return look != ParticleLook::Smoke04 && look != ParticleLook::Cloud01 && look != ParticleLook::Note;
 }
 
 bool Particles::emit_preset(const FxPreset& p, uint32_t event_rgb, double ux, double uy, double base, double radius) {
@@ -71,6 +114,14 @@ bool Particles::emit_preset(const FxPreset& p, uint32_t event_rgb, double ux, do
                 q.x = rx * ca;
                 q.y = ry * sa;
                 break;
+            case FxShape::Orbit: {
+                const float f = 0.8f + 0.4f * roll();  // each particle keeps to its own track
+                q.orbit_rx = rx * f;
+                q.orbit_ry = ry * f;
+                q.x = q.orbit_rx * ca;
+                q.y = q.orbit_ry * sa;
+                break;
+            }
             case FxShape::Disc:
             case FxShape::Column: {
                 const float r = std::sqrt(roll());
@@ -94,6 +145,13 @@ bool Particles::emit_preset(const FxPreset& p, uint32_t event_rgb, double ux, do
         q.life_rate = p.life_rate;
         q.angle = roll() * 2.0f * kPi;
         q.angle_rate = spread(p.spin);
+        if (p.shape == FxShape::Orbit) {
+            // spin is the orbit's angular speed here; the glyph only sways a little as it flies.
+            q.orbit_angle = a;
+            q.orbit_speed = p.spin;
+            q.angle = spread(0.3f);
+            q.angle_rate = spread(0.6f);
+        }
     }
     if (systems_.size() >= kMaxSystems) systems_.erase(systems_.begin());
     systems_.push_back(std::move(sys));
@@ -188,8 +246,14 @@ void Particles::update(double dt) {
     for (ParticleSystem& s : systems_) {
         for (Particle& p : s.particles) {
             if (!p.alive()) continue;
-            p.x += p.vx * d;
-            p.y += p.vy * d;
+            if (p.orbit_speed != 0.0f) {
+                p.orbit_angle += p.orbit_speed * d;
+                p.x = p.orbit_rx * std::cos(p.orbit_angle);
+                p.y = p.orbit_ry * std::sin(p.orbit_angle);
+            } else {
+                p.x += p.vx * d;
+                p.y += p.vy * d;
+            }
             p.z += p.vz * d;
             p.vz -= p.buoyancy * d;  // 0x7640C0: je Sekunde fällt die senkrechte Geschwindigkeit um g
             p.angle += p.angle_rate * d;
@@ -242,14 +306,25 @@ void Particles::draw(Renderer& r, const game::View& v, TexturePages& pages, Text
                 for (int k : {0, 1, 2, 1, 3, 2}) tri.push_back(q[k]);
             }
         }
-        if (tri.empty() || !lookup.locate_index(particle_texture(look), &index)) continue;
-        const TexRef* tex = pages.get(index, false);
-        if (!tex) continue;
-        for (Vertex& p : tri) {
-            p.u = tex->map_u(p.u);
-            p.v = tex->map_v(p.v);
+        if (tri.empty()) continue;
+        TextureId tex_id = 0;
+        if (look == ParticleLook::Note) {
+            // No archive entry: the glyph is generated once and kept as an animated texture.
+            constexpr uint32_t kNoteKey = 0x40000016u;  // apart from the glow (0x40000015) and shimmer keys
+            tex_id = pages.animated(kNoteKey);
+            if (!tex_id) tex_id = pages.animated(kNoteKey, bard_note_image());
+            if (!tex_id) continue;
+        } else {
+            if (!lookup.locate_index(particle_texture(look), &index)) continue;
+            const TexRef* tex = pages.get(index, false);
+            if (!tex) continue;
+            tex_id = tex->id;
+            for (Vertex& p : tri) {
+                p.u = tex->map_u(p.u);
+                p.v = tex->map_v(p.v);
+            }
         }
-        r.draw_triangles(tex->id, tri.data(), int(tri.size()),
+        r.draw_triangles(tex_id, tri.data(), int(tri.size()),
                          particle_additive(look) ? BlendMode::Additive : BlendMode::Alpha, DepthMode::Off);
     }
     r.set_filter(TextureFilter::Point);

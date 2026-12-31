@@ -159,6 +159,7 @@ Umgesetzt (Spalte der Rollen in `kSpecs`):
 | | 21 Glaubensstärke, 22 Lichtschild, 2 Steinhaut | `FaithColumn`, `ShieldRing`, `StoneSkin` an der Heldin |
 | | 7, 42, 32 Heilkraft und Reiki, 31 Aue | `HealRise`, `ManaRise` |
 | Magier | 5 Feuerball (Spur und Einschlag), 29 und 34 (Spuren der Geschosse), 11 und 23 (Flammen), 35 (Frostring), 1 und 4, 16, 25 | `FireTrail`, `FireImpact`, `WindTrail`, `IceTrail`, `FireZone`, `FrostZone`, `PhaseColumn`, `WaterAura`, `RuneColumn`, `StoneHold` |
+| Bard (Murkezz, eigene Festlegung) | 1057 War Song | beim Gießen `WarSongCast` (leises Glühen am Körper) und `WarSongChord`; solange die Aura steht `WarSongFloor`, ein flacher Glühenring am Halbmesser der Aura, und `WarSongNotes`, Noten, die um den Helden kreisen. Das Notenbild zeichnet der Code selbst (`bard_note_image` in `scene/particles.cpp`), dafür gibt es keinen Eintrag in `texture.pak`; die Bahnform `Orbit` steht in `scene/particles.h` |
 | alle anderen | Treffer der Angriffe, Hardhit und Rundum aller Klassen (842, 860, 862, 864 wie oben) | `HitGreenBig`, `HitGreen`, `HitVamp`, `HitDark` |
 | | alle übrigen Zauber (1 bis 72) und Künste (1004 bis 1008, 1010 bis 1016, 1022 bis 1033, 1042 bis 1053, 1082 bis 1089, 1094 bis 1103) | allgemeine Sätze `AuraRise`, `ImpactBurst`, `ZoneGlow`, `BoltGlow` in der Farbe, die die Kunst für ihre Punkte hatte |
 
