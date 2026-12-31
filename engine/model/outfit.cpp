@@ -51,14 +51,15 @@ Mounting mounting_for(int slot, uint32_t type, int category) {
         if (lute) {
             // The lutes hang from their hand socket (Weapon_bone01, with the fallback in hung_world) on a
             // chain of spine bones. The offset is in model axes (x forward, y left, z up): 11.5 behind the
-            // spine line, 2 to the right (negative y), and at belt/lower-back height (z = 0). Scale the
-            // linear matrix part by 1.6 and keep the enlarged body clear of the back armor. Keep the
-            // existing 180-degree Y flip and Z turn, and use a 75-degree diagonal roll around X so the
-            // body lies nearly horizontal across the lower back. hung_world converts this transform through
-            // the host bone's bind pose (inv(R) * delta), whose basis is twisted against the model axes.
+            // spine line, centered at y = 0, and 8 below Spine2 at the belt line (z = -8). Scale the linear
+            // matrix part by 1.6 and keep the enlarged body clear of the back armor. Use a 90-degree roll around
+            // X with Euler angles (90, 0, 180): the instrument's long Z axis becomes horizontal +Y and its
+            // plane normal becomes -X. The previous Y flip would leave that normal pointing forward (+X).
+            // hung_world converts this transform through the host bone's bind pose (inv(R) * delta), whose
+            // basis is twisted against the model axes.
             m.host_bones = {"Bip01 Spine2", "Bip01 Spine1", "Bip01 Spine"};
-            m.model_shift = {-11.5f, -2, 0};
-            m.model_turn = {75, 180, 180};
+            m.model_shift = {-11.5f, 0, -8};
+            m.model_turn = {90, 0, 180};
             m.scale = 1.6f;
         }
     } else if (slot == kRightHand) {
