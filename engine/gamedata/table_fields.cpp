@@ -1,5 +1,6 @@
 #include "gamedata/table_fields.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -86,7 +87,8 @@ std::vector<TableField> make_items() {
     return v;
 }
 
-// Weapon.pak, Offsets aus weapons.h (Satz) und ItemValues (+0x80). +0x80 (Item-Typ = Nummer) ist nicht änderbar.
+// Weapon.pak, Offsets aus weapons.h (Satz) und ItemValues (+0x80). +0x80 (Item-Typ = Nummer) ist in Zeilen
+// nicht änderbar; apply_mod_rows_weapon druckt sie bei einem neu angelegten Satz (table_fields.cpp).
 std::vector<TableField> make_weapon() {
     using T = FieldType;
     std::vector<TableField> v;
@@ -306,9 +308,62 @@ bool write_table_field(uint8_t* rec, const TableField& f, const std::string& val
     return true;
 }
 
+// Weapon.pak: Mod-Zeilen mit Item-Typen ohne Satz legen neue Sätze an. Die Datei trägt alle Sätze zuerst und
+// danach alle Reserve-Blöcke (weapons.h): Der Reserve-Block wird um die neuen Sätze nach hinten gerückt, der
+// Puffer wächst um (stride + reserve) je Satz, sodass read_fixed_header die Datei weiter genau gefüllt sieht.
+// Vorlage ist der erste Satz mit weapon_kind 12 (Armbrust): Vorschau, Größe und Satzfelder kommen von ihm,
+// gefüllte Sockel und Boni nicht (sie würden aus der Vorlage in den neuen Typ wandern). +0x80 trägt die neue
+// Typnummer, +0x24 den Typ der Vorlage als Elterntyp für die Vererbung (items.cpp); ohne Vorlage bleiben die
+// neuen Sätze leer und der Elterntyp 0. So bekommt ein neu angelegter Gegenstandtyp (tables/Items.csv) seine
+// Waffenwerte, ohne einen bestehenden Satz zu überschreiben.
+void ensure_weapon_records(std::vector<uint8_t>& file, size_t stride, size_t reserve) {
+    const std::shared_ptr<const ModSet> mods = active_mods();
+    const std::vector<ModTableRow> rows = mods->table("Weapon");
+    if (rows.empty() || file.size() < 0x100) return;
+    uint32_t count = 0;
+    std::memcpy(&count, file.data() + 4, 4);
+    if (0x100 + uint64_t(count) * (stride + reserve) != file.size()) return;  // kein festes Layout zum Einfügen
+    std::vector<uint32_t> missing;
+    for (const ModTableRow& row : rows) {
+        if (row.id == 0 || find_fixed(file, stride, 0x80, row.id)) continue;
+        if (std::find(missing.begin(), missing.end(), row.id) == missing.end()) missing.push_back(row.id);
+    }
+    if (missing.empty()) return;
+    std::vector<uint8_t> tmpl(stride, 0);
+    uint32_t parent = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t* rec = file.data() + 0x100 + size_t(i) * stride;
+        if (rec[0x1E] != 12) continue;  // weapon_kind
+        std::memcpy(tmpl.data(), rec, stride);
+        std::memcpy(&parent, rec + 0x80, 4);
+        break;
+    }
+    const uint64_t total = 0x100 + uint64_t(count + missing.size()) * (stride + reserve);
+    if (total > 0x7FFFFFFFu) return;  // mehr als genug für ein Pak
+    const size_t main_off = 0x100 + size_t(count) * stride;
+    file.resize(size_t(total), 0);
+    std::memmove(file.data() + main_off + missing.size() * stride, file.data() + main_off,
+                 size_t(count) * reserve);
+    for (size_t j = 0; j < missing.size(); ++j) {
+        uint8_t* rec = file.data() + main_off + j * stride;
+        std::memcpy(rec, tmpl.data(), stride);
+        std::memset(rec + 0x8C, 0, 8);   // ItemValues.sockets: keine gefüllten Sockel aus der Vorlage
+        std::memset(rec + 0xBA, 0, 64);  // bonus_condition/effect/value: keine Boni aus der Vorlage
+        std::memcpy(rec + 0x80, &missing[j], 4);  // ItemValues.type
+        std::memcpy(rec + 0x24, &parent, 4);      // parent: Typ der Vorlage (0 ohne Vorlage)
+    }
+    const uint32_t n = count + uint32_t(missing.size());
+    std::memcpy(file.data() + 4, &n, 4);
+    log_line("Mods: %zu Sätze in Weapon neu angelegt (Vorlage Typ %u)", missing.size(), parent);
+}
+
 size_t apply_mod_rows_weapon(std::vector<uint8_t>& file) {
     const size_t stride = WeaponRecord::kSize;
-    return apply_rows("Weapon", stride, 0x80, [&](uint32_t id) { return find_fixed(file, stride, 0x80, id); });
+    ensure_weapon_records(file, stride, WeaponRecord::kReserveSize);
+    return apply_rows("Weapon", stride, 0x80, [&](uint32_t id) -> uint8_t* {
+        if (id == 0) return nullptr;
+        return find_fixed(file, stride, 0x80, id);
+    });
 }
 
 size_t apply_mod_rows_creature(std::vector<uint8_t>& file) {

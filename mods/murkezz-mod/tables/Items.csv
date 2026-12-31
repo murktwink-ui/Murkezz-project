@@ -1,0 +1,11 @@
+# Zeilen fuer PAK/Items.pak: drei neue Typen fuer die Bard-Lueten (Murkezz-Mod, Aufgabe 6).
+# ID 17685..17687 liegen oberhalb aller belegten Typen der Spieldaten (OpenSacred: 17.408 belegt,
+# höchster dokumentierter Typ 17684), daher schaffen diese Zeilen neue Typen, statt bestehende zu
+# überschreiben. kind = 2 (Figuren/Ausrüstung), item_class = 5 (Ausrüstung), category = 5 (Waffe).
+# name ist der Modellname in models.pak: ready-made Instrumente aus dem Spiel (juggler instruments,
+# Modelle 0746/0748/0749), da das Spiel selbst keine Laute hat. resource_id = eigene Typnummer,
+# wie bei den Original-Typen (Name = Text zur Kennung).
+id,kind,item_class,category,resource_id,name
+17685,2,5,5,17685,Instrument_Harfe.GRN
+17686,2,5,5,17686,Instrument_Floete.GRN
+17687,2,5,5,17687,Instrument_Horn.GRN

@@ -38,7 +38,8 @@ bool write_table_field(uint8_t* rec, const TableField& f, const std::string& val
 
 // Mod-Zeilen der aktiven Mods auf die rohen Bytes einer ganzen Weapon.pak bzw. Creature.pak legen (vor dem
 // Parsen) und auf die Items-Tabelle (nach Überlagerung und Vererbung, gamedata.cpp). Rückgabe: geänderte Sätze.
-// Unbekannte Nummern und Spalten stehen im Log.
+// Unbekannte Nummern und Spalten stehen im Log; eine Weapon-Zeile mit einem Item-Typ ohne Satz legt einen
+// neuen Satz in der Datei an (so bekommen neue Typen aus tables/Items.csv ihre Waffenwerte).
 size_t apply_mod_rows_weapon(std::vector<uint8_t>& file);
 size_t apply_mod_rows_creature(std::vector<uint8_t>& file);
 size_t apply_mod_rows_items(ItemTable& items);
