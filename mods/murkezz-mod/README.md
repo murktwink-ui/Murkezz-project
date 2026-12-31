@@ -9,6 +9,8 @@
 Дальше — общая доработка тултипов (задача №4): многострочные описания искусств
 и навыков из текстовых ключей `ART_DESC_<id>` и `SKILL_DESC_<id>` с переносом строк
 и полосой параметров из правил, см. раздел «Тексты тултипов» ниже.
+Задача №5 — Луa-скрипт мода (`main.lua`, API 1): сессия мода теперь ведёт счётчик
+кадров и игрового времени и пишет строки в `sacred.log`, см. раздел «Lua-скрипт мода» ниже.
 Место под будущие замены моделей/анимаций уже описано ниже.
 
 ## Структура
@@ -17,8 +19,9 @@
 mods/
 ├── load_order.txt          # активирует этот мод (строка: murkezz-mod)
 └── murkezz-mod/
-    ├── mod.ini             # описание мода (name, version, author, ...)
+    ├── mod.ini             # описание мода (name, version, author, script, api, ...)
     ├── README.md           # этот файл
+    ├── main.lua            # Луa-скрипт мода (задача №5): счётчик кадров/времени, логи
     ├── tables/
     │   └── Weapon.csv      # тестовые рапиру (1724) и лютню (1732): урон/A/D/цена/требования
     └── text/
@@ -82,11 +85,18 @@ sacred.exe -mods <путь-к-папке-mods> -preview menu
 
 ```
 Mods: 1 aktiv (...\load_order.txt), Engine 0.16
-  1. Murkezz-Mod 0.3 von Murkezz [murkezz-mod]: ...
-Mod-Inhalt: 1 Mods: 0 Texturen, 0 Modelle, 0 Töne, 7 Texte, 2 Tabellenzeilen, 0 Skriptdateien, 0 Dateien
-Mods: 7 Texte für "us" gesetzt (4 neu)
+  1. Murkezz-Mod 0.4 von Murkezz [murkezz-mod]: ...
+Mod-Inhalt: 1 Mods: 0 Texturen, 0 Modelle, 0 Töne, 10 Texte, 2 Tabellenzeilen, 0 Skriptdateien, 1 Dateien
+Mods: 10 Texte für "us" gesetzt (7 neu)
 Mods: 2 Sätze in Weapon geändert
 ```
+
+`main.lua` числится среди `Dateien`: `scan_mod` (`engine/mods/mod_set.cpp`) кладёт в `files_`
+всё, что не попадает в textures/models/sounds/text/tables/netscript, включая корневой скрипт.
+Число «neu» — ключей, которых нет в `global.res` оригинала: три исходных ключа
+(`UI_MAINMENU_CAMPAIGN_SACRED`, `1724`, `1732`) есть в игре, семь новых
+(`60001`–`60004`, `SKILL_DESC_2`, `SKILL_DESC_25`, `SKILL_DESC_NEW`) — нет; проверить по
+локальной GOG 2.28. Луa-скрипт грузится позже: `Mod-Skripte: 1 laufen, 0 gestoppt`.
 
 Визуально: в главном меню заголовок кампании вместо `Ancaria Campaign`
 станет `Oskolochny Krai — Murkezz test` (ключ
@@ -215,8 +225,8 @@ sacred.exe -mods <путь-к-папке-mods> -preview mods
 sacred.exe -preview mods
 ```
 
-В `sacred.log`: `Mods: 1 aktiv`, `Mod-Inhalt: ... 7 Texte, 2 Tabellenzeilen ...`,
-`Mods: 7 Texte für "us" gesetzt (4 neu)`, `Mods: 2 Sätze in Weapon geändert`, без
+В `sacred.log`: `Mods: 1 aktiv`, `Mod-Inhalt: ... 10 Texte, 2 Tabellenzeilen, 0 Skriptdateien, 1 Dateien ...`,
+`Mods: 10 Texte für "us" gesetzt (7 neu)`, `Mods: 2 Sätze in Weapon geändert`, без
 `Mod-Tabelle Weapon ... gibt es nicht` (такого нет — оба id есть в `Weapon.pak`)
 и без `Mods: aus im Original-Modus` (значит, не использован `-original`).
 `-preview menu` дополнительно показывает заголовок кампании
@@ -363,7 +373,7 @@ sacred.exe -mods <путь-к-папке-mods> -cheat-menu
 Нужно: сборка с этим коммитом, моды **включены** (без `-original`, папка
 `mods/` из репозитория рядом с exe или ключ `-mods <.../mods>`; в
 `load_order.txt` строка `murkezz-mod`). В `sacred.log` должны быть строки
-`Mods: 7 Texte für "us" gesetzt (4 neu)` — иначе имена умений будут пустыми.
+`Mods: 10 Texte für "us" gesetzt (7 neu)` — иначе имена умений будут пустыми.
 Умения выдаются только читом `-cheat-arts` (`learn_all`): в обычном старте
 барда/гладиатора их нет, как и стартовых рун на них.
 
@@ -491,3 +501,51 @@ Level: 1  Regeneration: 9s  Damage: +125%
 «+58 %»). Открытая строка «выбрать новый навык» показывает `SKILL_DESC_NEW`.
 Без мода (`-original`) тултипы снова короткие: описаний нет, у навыков видно
 описание игры или заглушку.
+
+## Lua-скрипт мода (задача №5)
+
+Мод может держать собственный Луa-скрипт (`docs/mods.md`, «Lua-Skripte»;
+`docs/module-mods.md`, «Lua-API»). В `mod.ini` для этого два поля:
+
+- `script = main.lua` — имя файла в корне мода, который грузит движок;
+- `api = 1` — версия Луa-интерфейса, для которой написан скрипт.
+
+Загрузка (`engine/mods/mod_scripts.cpp`): движок создаёт для каждого мода
+свою Луa-машину (`re::LuaHost` из anvil), читает файл и переводит его; скрипт
+запускается при начале сессии и получает два события:
+
+| Событие | Аргументы | Когда |
+|---|---|---|
+| `on_game_start` | нет | сессия началась (новая игра или загрузка сохранения, мир уже есть) |
+| `on_frame` | `dt` (секунды, float) | каждый кадр игры, пока играет (`flow_.game_running()`) |
+
+Из функции: `engine.register_handler(name, fn)` (добавить хендлер, максимум 64
+на событие), `engine.random([m [, n]])` (случайное число движка, не `math.random`),
+`engine.log(...)` / `print(...)` (строка в `sacred.log`), `engine.api` (`"1"`).
+В сандабоксе нет `io`, `os`, `debug`, `require` и `math.random`; мод не может
+открывать файлы, читать память игры или менять игровой состояние — на это API 1
+пока не рассчитан (`docs/module-mods.md`, «Offen»). Один бросок `engine.random`
+занимет до 2 млн команд Луa и 48 MB памяти; при ошибке или перегрузе мод
+останавливается, остальные моды и игра продолжают работать.
+
+`main.lua` этого мода — минимальный рабочий каркас: при `on_game_start` пишет
+строку `session start (api 1), roll: N`, при `on_frame` считает кадры и время
+(каждые 600 кадров — строка `N frames in X.X s, roll: M`). Это демонстрация
+загрузки и событий, а не игровая логика: будущий сюжетный контент (квесты,
+фракции, статус) потребует расширения API (чтение/запись состояния игры).
+
+Проверка:
+
+- Без данных игры — тест `tests/test_mod_scripts.cpp`, случай `lua_mod_murkezz`:
+  грузит `mods/` из репозитория, проверяет `mod.ini` (script, api, описание),
+  запускает `ModScripts::load`, зовёт `game_start()` и 1200 кадров с `dt = 0.02`
+  и сравнивает вывод: три строки (начало, 600 кадров = 12,0 с, 1200 кадров =
+  24,0 с), одинаковый вывод при одной seed и разный при другой.
+- В игре — запуск без `-original` (см. выше): в `sacred.log` после строк мода
+  появятся `Mod-Skripte: 1 laufen, 0 gestoppt` и строки с префиксом
+  `Mod Murkezz-Mod: session start (api 1)...` / `Mod Murkezz-Mod: 600 frames in ...`.
+  Без `-original` скрипт не грузится вовсе (в оригинале и автопилоте моды
+  отключены), так что отсутствие строк в логе — это ожидаемо.
+- Негативная проверка: если в `mod.ini` убрать `api` (или выставить `api = 2`),
+  скрипт не запустится — в логе будет `Mod-Skript: murkezz-mod: ...` с причиной
+  (`script ohne api` / `Lua API 2`), а мод с данными продолжит работать.

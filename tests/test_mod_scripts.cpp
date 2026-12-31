@@ -133,6 +133,37 @@ SACRED_TEST(lua_mod_example) {
     check(a != c, "andere Saat, andere Würfel");
 }
 
+// Der Murkezz-Mod im Repository (mods/murkezz-mod): lädt mit seinem Lua-Skript, antwortet auf beide
+// Ereignisse, ist bei gleicher Saat reproduzierbar (wie lua_mod_example, für den eigenen Mod).
+SACRED_TEST(lua_mod_murkezz) {
+    Released released;
+    const std::string mods = path_join(repo_dir(), "mods");
+    const auto set = ModSet::load("", mods);
+    check(set->mods().size() == 1 && set->mods()[0].folder == "murkezz-mod",
+          "mods/load_order.txt aktiviert genau murkezz-mod");
+    if (set->mods().empty()) return;
+    const ModInfo& info = set->mods()[0];
+    check(info.script == "main.lua" && info.api == kLuaApiVersion && info.script_status() == re::ScriptStatus::Ok &&
+              !info.description.empty() && compare_versions(info.min_engine, kEngineVersion) <= 0,
+          "mod.ini mit script, api, Beschreibung");
+
+    auto run = [&](uint32_t seed) {
+        const auto scripts = ModScripts::load(*set, seed);
+        check(scripts->running() == 1 && scripts->stopped() == 0 && scripts->messages().empty(),
+              "ein Skript läuft, ohne zu melden");
+        scripts->game_start();
+        for (int i = 0; i < 1200; ++i) scripts->frame(0.02);
+        return scripts->output();
+    };
+    const std::vector<std::string> a = run(7), b = run(7), c = run(8);
+    check(a.size() == 3, "ein Satz beim Start, je ein Satz nach 600 und 1200 Bildern");
+    check(contains_line(a, "session start (api 1)") && contains_line(a, "600 frames in 12.0 s") &&
+              contains_line(a, "1200 frames in 24.0 s"),
+          "Ausgabe des Murkezz-Mod-Skripts");
+    check(a == b, "gleiche Saat, gleiche Ausgabe");
+    check(a != c, "andere Saat, andere Würfel");
+}
+
 SACRED_TEST(lua_mod_scripts_rules) {
     Released released;
     const std::string base = temp_dir("sacred_lua_mods");
