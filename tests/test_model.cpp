@@ -422,21 +422,23 @@ SACRED_TEST(model_equipment_math) {
     const std::vector<Mat34> hung_plain = hung_world(plain, bind, "Bone_weapon_01", host, hw, "Bip01 R Hand");
     check(hung_plain.size() == 2 && std::fabs(hung_plain[1].m[3] - 15) < 1e-4f,
           "hung_world: ohne jede Steckdose bleibt der Wurzel-Anker");
-    // Murkezz lutes 17685-17687 keep the left-hand inventory slot but hang on the back. The model-space
-    // offset is 11.5 behind, 4 to the right, and 10 up; the Euler turn is X=30, Y=180, Z=180 degrees,
+    // Murkezz lutes 17685-17687 keep the left-hand inventory slot but hang at the lower back. The model-space
+    // offset is 11.5 behind, 2 to the right, and at belt height; the Euler turn is X=75, Y=180, Z=180 degrees,
     // and the linear matrix part is scaled by 1.6.
     const Mounting harp = mounting_for(12, 17685, 5);
     check(harp.socket == "Bone_spine" && harp.host_bones.size() == 3 && harp.host_bones[0] == "Bip01 Spine2" &&
-              harp.host_bones[1] == "Bip01 Spine1" && harp.model_shift.x == -11.5f && harp.model_shift.y == -4 &&
-              harp.model_shift.z == 10 && harp.model_turn.x == 30 && harp.model_turn.y == 180 &&
+              harp.host_bones[1] == "Bip01 Spine1" && harp.model_shift.x == -11.5f && harp.model_shift.y == -2 &&
+              harp.model_shift.z == 0 && harp.model_turn.x == 75 && harp.model_turn.y == 180 &&
               harp.model_turn.z == 180 && harp.scale == 1.6f,
-          "mounting_for: lutes use the back socket with the tuned offset, Euler turn, and scale");
+          "mounting_for: lutes use the lower-back socket with the tuned offset, Euler turn, and scale");
     const Mounting flute = mounting_for(12, 17686, 5);
     const Mounting horn = mounting_for(12, 17687, 5);
     check(flute.socket == "Bone_spine" && horn.socket == "Bone_spine" && flute.model_shift.x == -11.5f &&
-              horn.model_shift.x == -11.5f && flute.model_shift.y == -4 && horn.model_shift.y == -4 &&
-              flute.model_turn.x == 30 && horn.model_turn.z == 180 && flute.scale == 1.6f && horn.scale == 1.6f,
-          "mounting_for: 17686 and 17687 use the same back placement and scale as the harp");
+              horn.model_shift.x == -11.5f && flute.model_shift.y == -2 && horn.model_shift.y == -2 &&
+              flute.model_shift.z == 0 && horn.model_shift.z == 0 && flute.model_turn.x == 75 &&
+              horn.model_turn.x == 75 && flute.model_turn.y == 180 && horn.model_turn.y == 180 &&
+              flute.model_turn.z == 180 && horn.model_turn.z == 180 && flute.scale == 1.6f && horn.scale == 1.6f,
+          "mounting_for: 17686 and 17687 use the same lower-back placement and scale as the harp");
     const Mounting ordinary = mounting_for(13, 7901, 5);
     const std::vector<Mat34> ordinary_mounted = mounted_world(ordinary, sword, unit_bind, host, hw, hw);
     check(ordinary.scale == 1.0f && ordinary_mounted.size() == 2 &&
@@ -458,7 +460,7 @@ SACRED_TEST(model_equipment_math) {
     }
     {
         // The Bip01 Spine2 bind basis is twisted against the model axes (Biped: its local X runs along
-        // the spine). The socket still ends up 11.5 behind, 4 to the right, and 10 above the host origin,
+        // the spine). The socket still ends up 11.5 behind, 2 to the right, and at the host origin's height,
         // regardless of that bone basis.
         const std::vector<GrnBone> spine2_host = {bone("__Root", 0), bone("Bip01 Spine2", 0)};
         std::vector<Mat34> biped(2);
@@ -469,25 +471,25 @@ SACRED_TEST(model_equipment_math) {
         biped[1].m[11] = 100;
         const std::vector<Mat34> at_biped = mounted_world(harp, lute, bind, spine2_host, biped, biped);
         check(at_biped.size() == 2 && std::fabs(at_biped[1].m[3] + 11.5f) < 1e-4f &&
-                  std::fabs(at_biped[1].m[7] + 4) < 1e-4f && std::fabs(at_biped[1].m[11] - 110) < 1e-4f,
-              "mounted_world: lute is 11.5 behind, 4 right, and 10 above Spine2 with a twisted Biped basis");
+                  std::fabs(at_biped[1].m[7] + 2) < 1e-4f && std::fabs(at_biped[1].m[11] - 100) < 1e-4f,
+              "mounted_world: lute is 11.5 behind, 2 right, and at Spine2 height with a twisted Biped basis");
         std::vector<Mat34> flat(2);
         flat[1].m[11] = 100;
         const std::vector<Mat34> at_flat = mounted_world(harp, lute, bind, spine2_host, flat, flat);
         check(at_flat.size() == 2 && std::fabs(at_flat[1].m[3] + 11.5f) < 1e-4f &&
-                  std::fabs(at_flat[1].m[7] + 4) < 1e-4f && std::fabs(at_flat[1].m[11] - 110) < 1e-4f,
-              "mounted_world: the same model-space offset with an identity bone basis");
+                  std::fabs(at_flat[1].m[7] + 2) < 1e-4f && std::fabs(at_flat[1].m[11] - 100) < 1e-4f,
+              "mounted_world: the same lower-back model-space offset with an identity bone basis");
         const std::vector<Mat34> at_flat_unit = mounted_world(harp, lute, unit_bind, spine2_host, flat, flat);
         check(at_flat_unit.size() == 2 && std::fabs(basis_length(at_flat_unit[1], 0) - 1.6f) < 1e-4f &&
                   std::fabs(basis_length(at_flat_unit[1], 1) - 1.6f) < 1e-4f &&
                   std::fabs(basis_length(at_flat_unit[1], 2) - 1.6f) < 1e-4f,
               "mounted_world: lute basis columns are scaled by 1.6");
-        const float c = std::cos(30.f * 3.14159265f / 180.f), s = std::sin(30.f * 3.14159265f / 180.f);
+        const float c = std::cos(75.f * 3.14159265f / 180.f), s = std::sin(75.f * 3.14159265f / 180.f);
         const Mat34 flat_rotation = strip_scale(at_flat[1]);
         check(std::fabs(flat_rotation.m[0] - 1) < 1e-4f && std::fabs(flat_rotation.m[5] + c) < 1e-4f &&
                   std::fabs(flat_rotation.m[6] - s) < 1e-4f && std::fabs(flat_rotation.m[9] + s) < 1e-4f &&
                   std::fabs(flat_rotation.m[10] + c) < 1e-4f,
-              "mounted_world: X roll 30, Y flip 180, and Z turn 180 produce the expected diagonal orientation");
+              "mounted_world: X roll 75, Y flip 180, and Z turn 180 produce the expected horizontal orientation");
     }
     {
         // Fehlt Bip01 Spine2 im Skelett, zählt der nächste Rückenname (ohne Groß-/Kleinschreibung),
@@ -499,8 +501,8 @@ SACRED_TEST(model_equipment_math) {
         rest3[1].m[11] = 3;
         const std::vector<Mat34> at_spine1 = mounted_world(harp, lute, bind, spine1_host, rest3, rest3);
         check(at_spine1.size() == 2 && std::fabs(at_spine1[1].m[3] + 10.5f) < 1e-4f &&
-                  std::fabs(at_spine1[1].m[7] + 2) < 1e-4f && std::fabs(at_spine1[1].m[11] - 13) < 1e-4f,
-              "mounted_world: without Spine2 the lute uses Spine1 with the same model-space offset");
+                  std::fabs(at_spine1[1].m[7]) < 1e-4f && std::fabs(at_spine1[1].m[11] - 3) < 1e-4f,
+              "mounted_world: without Spine2 the lute uses Spine1 with the same lower-back offset");
     }
 }
 
