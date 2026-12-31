@@ -297,7 +297,7 @@ void HeroFigures::update(double seconds) {
         const ModelInstance& host = *instances_[k];
         for (Piece& p : pieces_[k]) {
             const std::vector<Mat34> w = mounted_world(p.mount, p.model->model().skeleton, p.model->bind_world(),
-                                                       host.model().skeleton, host.world());
+                                                       host.model().skeleton, host.world(), host.bind_world());
             if (!w.empty()) p.model->pose_from_world(w);
             if (effect_layer(textures_, p.effect, effect_clock(time_), p.layer)) p.model->set_effect_layer(&p.layer);
         }

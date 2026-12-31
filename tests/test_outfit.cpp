@@ -108,8 +108,8 @@ SACRED_TEST_DATA(outfit_hero_world) {
     for (const OutfitPiece* p : {sword, hair}) {
         cache.preload(p->model, 0);
         scene::SceneModel& m = *cache.get(p->model, 0)->model;
-        const std::vector<Mat34> w =
-            mounted_world(p->mount, m.model().skeleton, m.bind_world(), host, body->model->world());
+        const std::vector<Mat34> w = mounted_world(p->mount, m.model().skeleton, m.bind_world(), host,
+                                                   body->model->world(), body->model->bind_world());
         const std::string item_bone = p->mount.worn() ? "Bip01 Head" : p->mount.socket;
         const std::string host_bone = p->mount.worn()                          ? "Bip01 Head"
                                       : find_bone(host, "Bone_weapon_01") >= 0 ? "Bone_weapon_01"
