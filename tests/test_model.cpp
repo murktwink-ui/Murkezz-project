@@ -418,17 +418,17 @@ SACRED_TEST(model_equipment_math) {
     check(hung_plain.size() == 2 && std::fabs(hung_plain[1].m[3] - 15) < 1e-4f,
           "hung_world: ohne jede Steckdose bleibt der Wurzel-Anker");
     // Murkezz-Lauten (Typen 17685-17687): Platz bleibt die linke Hand (12, Regeln), getragen werden sie
-    // am Rücken. Der Zusatz steht in Modellachsen (x vorn, y links, z hoch): 12 hinter den Rücken, 15
-    // hoch, -100 Grad um die Querachse.
+    // am Rücken. Der Zusatz steht in Modellachsen (x vorn, y links, z hoch): 10 hinter die Rückenlinie,
+    // 10 hoch, 180 Grad um die Querachse (flache Seite nach hinten, Körper hängt am Rücken hinab).
     const Mounting harp = mounting_for(12, 17685, 5);
     check(harp.socket == "Bone_spine" && harp.host_bones.size() == 3 && harp.host_bones[0] == "Bip01 Spine2" &&
-              harp.host_bones[1] == "Bip01 Spine1" && harp.model_shift.x == -12 && harp.model_shift.y == 0 &&
-              harp.model_shift.z == 15 && harp.model_turn == -100,
+              harp.host_bones[1] == "Bip01 Spine1" && harp.model_shift.x == -10 && harp.model_shift.y == 0 &&
+              harp.model_shift.z == 10 && harp.model_turn == 180,
           "mounting_for: Lauten hängen am Rücken (Bone_spine) mit Versatz in Modellachsen");
     const Mounting flute = mounting_for(12, 17686, 5);
     const Mounting horn = mounting_for(12, 17687, 5);
-    check(flute.socket == "Bone_spine" && horn.socket == "Bone_spine" && flute.model_shift.z == 15 &&
-              horn.model_turn == -100,
+    check(flute.socket == "Bone_spine" && horn.socket == "Bone_spine" && flute.model_shift.z == 10 &&
+              horn.model_turn == 180,
           "mounting_for: auch 17686 und 17687 hängen am Rücken wie die Harfe");
     {
         const std::vector<GrnBone> spine_host = {bone("__Root", 0), bone("Bip01 Spine2", 0)};
@@ -445,8 +445,8 @@ SACRED_TEST(model_equipment_math) {
     {
         // Die Basis von Bip01 Spine2 ist gegen die Modellachsen verdreht (Biped: die Knochenachse X
         // läuft längs der Wirbelsäule). Der Versatz zählt in Modellachsen: die Fassung der Laute endet
-        // 12 hinter dem Ursprung des Trägerknochens (x zurück), 15 darüber (z hoch, zwischen den
-        // Schulterblättern), mittig (y = 0) — gleich welche Basis der Knochen hat.
+        // 10 hinter dem Ursprung des Trägerknochens (x zurück), 10 darüber (z hoch, Mitte der
+        // Schulterblätter), mittig (y = 0) — gleich welche Basis der Knochen hat.
         const std::vector<GrnBone> spine2_host = {bone("__Root", 0), bone("Bip01 Spine2", 0)};
         std::vector<Mat34> biped(2);
         biped[1].m[0] = 0;
@@ -455,15 +455,17 @@ SACRED_TEST(model_equipment_math) {
         biped[1].m[10] = 0;
         biped[1].m[11] = 100;
         const std::vector<Mat34> at_biped = mounted_world(harp, lute, bind, spine2_host, biped, biped);
-        check(at_biped.size() == 2 && std::fabs(at_biped[1].m[3] + 12) < 1e-4f &&
-                  std::fabs(at_biped[1].m[7]) < 1e-4f && std::fabs(at_biped[1].m[11] - 115) < 1e-4f,
-              "mounted_world: Laute 12 hinter dem Rücken, 15 über Spine2, mittig — trotz verdrehter Biped-Basis");
+        check(at_biped.size() == 2 && std::fabs(at_biped[1].m[3] + 10) < 1e-4f &&
+                  std::fabs(at_biped[1].m[7]) < 1e-4f && std::fabs(at_biped[1].m[11] - 110) < 1e-4f,
+              "mounted_world: Laute 10 hinter dem Rücken, 10 über Spine2, mittig — trotz verdrehter Biped-Basis");
         std::vector<Mat34> flat(2);
         flat[1].m[11] = 100;
         const std::vector<Mat34> at_flat = mounted_world(harp, lute, bind, spine2_host, flat, flat);
-        check(at_flat.size() == 2 && std::fabs(at_flat[1].m[3] + 12) < 1e-4f &&
-                  std::fabs(at_flat[1].m[7]) < 1e-4f && std::fabs(at_flat[1].m[11] - 115) < 1e-4f,
+        check(at_flat.size() == 2 && std::fabs(at_flat[1].m[3] + 10) < 1e-4f &&
+                  std::fabs(at_flat[1].m[7]) < 1e-4f && std::fabs(at_flat[1].m[11] - 110) < 1e-4f,
               "mounted_world: dieselbe Lage bei unverdrehter Knochenbasis (Zusatz zählt im Modellrahmen)");
+        check(at_flat[1].m[0] < 0 && at_flat[1].m[10] < 0,
+              "mounted_world: 180 Grad um die Querachse — Vorwärtsachse des Teils zeigt zurück, Hochachse abwärts (Körper hängt am Rücken)");
     }
     {
         // Fehlt Bip01 Spine2 im Skelett, zählt der nächste Rückenname (ohne Groß-/Kleinschreibung),
@@ -474,8 +476,8 @@ SACRED_TEST(model_equipment_math) {
         rest3[1].m[7] = 2;
         rest3[1].m[11] = 3;
         const std::vector<Mat34> at_spine1 = mounted_world(harp, lute, bind, spine1_host, rest3, rest3);
-        check(at_spine1.size() == 2 && std::fabs(at_spine1[1].m[3] + 11) < 1e-4f &&
-                  std::fabs(at_spine1[1].m[7] - 2) < 1e-4f && std::fabs(at_spine1[1].m[11] - 18) < 1e-4f,
+        check(at_spine1.size() == 2 && std::fabs(at_spine1[1].m[3] + 9) < 1e-4f &&
+                  std::fabs(at_spine1[1].m[7] - 2) < 1e-4f && std::fabs(at_spine1[1].m[11] - 13) < 1e-4f,
               "mounted_world: ohne Spine2 hängt die Laute an Bip01 Spine1 mit gleichem Modell-Versatz");
     }
 }

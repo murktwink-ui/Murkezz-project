@@ -1,6 +1,9 @@
 #include "model/equipment.h"
 
 #include <cmath>
+#include <set>
+
+#include "core/log.h"
 
 namespace sacred {
 namespace {
@@ -36,6 +39,23 @@ Mat34 turn_y(float degrees) {
 
 bool placed_at(const Vec3& shift, float turn) {
     return shift.x != 0 || shift.y != 0 || shift.z != 0 || turn != 0;
+}
+
+// Jede Platzierung mit Modell-Versatz einmal ins Log (Steckdose auf Trägerknochen, dessen Ruhelage-Basis
+// und die erreichte Lage in Modellachsen), damit man sie an einem echten Modell nachrechnen kann.
+std::set<std::string> logged_mounts;
+
+void log_mount(const std::string& socket_name, const std::string& host_name, const Mat34& host_rest, Vec3 socket_at,
+               Vec3 host_at) {
+    if (!logged_mounts.insert(socket_name + "@" + host_name).second) return;
+    log_line("hung_world: %s on %s: host bind origin (%.1f, %.1f, %.1f), basis X (%.2f, %.2f, %.2f) "
+             "Y (%.2f, %.2f, %.2f) Z (%.2f, %.2f, %.2f); socket at (%.1f, %.1f, %.1f), delta (%.1f, %.1f, %.1f)",
+             socket_name.c_str(), host_name.c_str(), double(host_rest.m[3]), double(host_rest.m[7]),
+             double(host_rest.m[11]), double(host_rest.m[0]), double(host_rest.m[4]), double(host_rest.m[8]),
+             double(host_rest.m[1]), double(host_rest.m[5]), double(host_rest.m[9]), double(host_rest.m[2]),
+             double(host_rest.m[6]), double(host_rest.m[10]), double(socket_at.x), double(socket_at.y),
+             double(socket_at.z), double(socket_at.x - host_at.x), double(socket_at.y - host_at.y),
+             double(socket_at.z - host_at.z));
 }
 
 }  // namespace
@@ -86,14 +106,22 @@ std::vector<Mat34> hung_world(const std::vector<GrnBone>& item_skeleton, const s
     const Mat34 host_now = strip_scale(host_world[size_t(hb)]);
     Mat34 attach = host_now * inverse(socket_bind);
     if (host_bind && size_t(hb) < host_bind->size() && placed_at(model_shift, model_turn)) {
-        // Zusatz im Modellrahmen der Ruhelage: um den Knochenursprung drehen und verschieben, dann mit der
-        // Pose des Trägers mitführen. In der Ruhelage sitzt die Steckdose danach am Ursprung des
-        // Trägerknochens plus model_shift, gleich welche Basis der Knochen hat.
+        // Der Zusatz steht in Modellachsen (x vorn, y links, z hoch); die Basis des Trägerknochens ist
+        // dagegen verdreht. Darum Versatz und Zielorientierung mit der Gegenrotation der Ruhelage des
+        // Knochens in seinen Rahmen übersetzen: Dort sitzt die Steckdose in der Ruhelage am
+        // Knochenursprung plus model_shift — Vorzeichen von x (vorn/zurück) und y (links/rechts) wie im
+        // Modell, nicht wie in den Knochenachsen.
         const Mat34 host_rest = strip_scale((*host_bind)[size_t(hb)]);
-        const Vec3 origin{host_rest.m[3], host_rest.m[7], host_rest.m[11]};
-        const Mat34 shift =
-            translation_of(origin + model_shift) * turn_y(model_turn) * translation_of(origin * -1.f);
-        attach = host_now * inverse(host_rest) * shift * host_rest * inverse(socket_bind);
+        Mat34 rest_rot = host_rest;
+        rest_rot.m[3] = rest_rot.m[7] = rest_rot.m[11] = 0;
+        const Mat34 inv_rest = inverse(rest_rot);
+        const Vec3 local_shift = inv_rest.transform_vector(model_shift);
+        const Mat34 local_turn = inv_rest * turn_y(model_turn) * rest_rot;
+        attach = host_now * translation_of(local_shift) * local_turn * inverse(socket_bind);
+        const Vec3 socket_at = attach.transform_point(
+            Vec3{item_bind[size_t(sb)].m[3], item_bind[size_t(sb)].m[7], item_bind[size_t(sb)].m[11]});
+        log_mount(item_skeleton[size_t(sb)].name, host_skeleton[size_t(hb)].name, host_rest, socket_at,
+                  Vec3{host_world[size_t(hb)].m[3], host_world[size_t(hb)].m[7], host_world[size_t(hb)].m[11]});
     }
     std::vector<Mat34> out(item_bind.size());
     for (size_t i = 0; i < item_bind.size(); ++i) out[i] = attach * item_bind[i];
