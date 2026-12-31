@@ -41,7 +41,12 @@ Mounting mounting_for(int slot, uint32_t type, int category) {
     Mounting m;
     const bool fist = type >= 4067 && type <= 4072;
     if (fist) return m;
-    if (slot == kRightHand) {
+    if (slot == kBack || type == 17685) {
+        // Rücken (17): Flügel; und die Harfe des Murkezz-Mods (Typ 17685), die statt in der linken Hand
+        // am Rücken getragen wird. Platz und Regeln bleiben die der linken Hand, nur das Hängen zählt.
+        m.socket = "Bone_spine";
+        m.host_bones = {"Bip01 Spine2"};
+    } else if (slot == kRightHand) {
         m.socket = "Bone_weapon_01";
         m.host_bones = {"Bone_weapon_01", "Bip01 R Hand"};
     } else if (slot == kLeftHand) {
@@ -50,9 +55,6 @@ Mounting mounting_for(int slot, uint32_t type, int category) {
             m.host_bones = {"Shildbone", "Bip01 L Forearm", "Bip01 L ForeArm"};
         else
             m.host_bones = {"Bone_weapon_02", "Bip01 L Hand"};
-    } else if (slot == kBack) {
-        m.socket = "Bone_spine";
-        m.host_bones = {"Bip01 Spine2"};
     }
     return m;
 }

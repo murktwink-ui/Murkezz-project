@@ -17,6 +17,7 @@
 #include "model/equipment.h"
 #include "model/grn.h"
 #include "model/mdl.h"
+#include "model/outfit.h"
 #include "model/raster.h"
 #include "model/render.h"
 #include "platform/row_pool.h"
@@ -416,6 +417,24 @@ SACRED_TEST(model_equipment_math) {
     const std::vector<Mat34> hung_plain = hung_world(plain, bind, "Bone_weapon_01", host, hw, "Bip01 R Hand");
     check(hung_plain.size() == 2 && std::fabs(hung_plain[1].m[3] - 15) < 1e-4f,
           "hung_world: ohne jede Steckdose bleibt der Wurzel-Anker");
+    // Murkezz-Harfe (Typ 17685): Platz bleibt die linke Hand (12, Regeln), getragen wird sie am Rücken.
+    const Mounting harp = mounting_for(12, 17685, 5);
+    check(harp.socket == "Bone_spine" && harp.host_bones.size() == 1 && harp.host_bones[0] == "Bip01 Spine2",
+          "mounting_for: Harfe 17685 hängt am Rücken (Bone_spine), nicht in der linken Hand");
+    const Mounting flute = mounting_for(12, 17686, 5);
+    check(flute.socket == "Bone_weapon_02", "mounting_for: Lute 17686 bleibt in der linken Hand");
+    {
+        const std::vector<GrnBone> spine_host = {bone("__Root", 0), bone("Bip01 Spine2", 0)};
+        std::vector<Mat34> hw2(2);
+        hw2[1].m[3] = 7;
+        hw2[1].m[7] = 8;
+        hw2[1].m[11] = 9;
+        const std::vector<Mat34> hung_harp =
+            hung_world(lute, bind, harp.socket, spine_host, hw2, harp.host_bones[0]);
+        check(hung_harp.size() == 2 && std::fabs(hung_harp[1].m[3] - 7) < 1e-4f &&
+                  std::fabs(hung_harp[1].m[7] - 8) < 1e-4f && std::fabs(hung_harp[1].m[11] - 9) < 1e-4f,
+              "hung_world: Harfe hängt über Weapon_bone01 am Rücken (Bip01 Spine2)");
+    }
 }
 
 SACRED_TEST(model_vertex_light) {
