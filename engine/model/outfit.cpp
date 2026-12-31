@@ -46,6 +46,15 @@ Mounting mounting_for(int slot, uint32_t type, int category) {
         // am Rücken getragen wird. Platz und Regeln bleiben die der linken Hand, nur das Hängen zählt.
         m.socket = "Bone_spine";
         m.host_bones = {"Bip01 Spine2"};
+        if (type == 17685) {
+            // Die Harfe hängt über ihre Handfassung (Weapon_bone01, Fallback in hung_world): eine
+            // Knochenkette am Rücken (falls Spine2 fehlt) und Versatz — um die Hochachse geklappt und
+            // um 25 nach hinten, sonst läge sie im Rücken statt dahinter (vorn ist +X, game/coords.h).
+            m.host_bones = {"Bip01 Spine2", "Bip01 Spine1", "Bip01 Spine"};
+            m.offset.m[0] = -1;
+            m.offset.m[5] = -1;
+            m.offset.m[3] = -25;
+        }
     } else if (slot == kRightHand) {
         m.socket = "Bone_weapon_01";
         m.host_bones = {"Bone_weapon_01", "Bip01 R Hand"};
@@ -113,12 +122,14 @@ std::vector<Mat34> mounted_world(const Mounting& m, const std::vector<GrnBone>& 
                                  const std::vector<Mat34>& host_world) {
     if (m.worn()) return worn_world(item_skeleton, host_skeleton, host_world);
     for (const std::string& bone : m.host_bones) {
-        std::vector<Mat34> w = hung_world(item_skeleton, item_bind, m.socket, host_skeleton, host_world, bone);
+        std::vector<Mat34> w =
+            hung_world(item_skeleton, item_bind, m.socket, host_skeleton, host_world, bone, m.offset);
         if (!w.empty()) return w;
     }
     // Kein Knochen dieses Namens: Granny liefert dann den Index 0, das Teil hängt an der Wurzel.
     if (host_skeleton.empty()) return {};
-    return hung_world(item_skeleton, item_bind, m.socket, host_skeleton, host_world, host_skeleton[0].name);
+    return hung_world(item_skeleton, item_bind, m.socket, host_skeleton, host_world, host_skeleton[0].name,
+                      m.offset);
 }
 
 }  // namespace sacred

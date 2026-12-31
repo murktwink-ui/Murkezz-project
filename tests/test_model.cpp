@@ -419,7 +419,8 @@ SACRED_TEST(model_equipment_math) {
           "hung_world: ohne jede Steckdose bleibt der Wurzel-Anker");
     // Murkezz-Harfe (Typ 17685): Platz bleibt die linke Hand (12, Regeln), getragen wird sie am Rücken.
     const Mounting harp = mounting_for(12, 17685, 5);
-    check(harp.socket == "Bone_spine" && harp.host_bones.size() == 1 && harp.host_bones[0] == "Bip01 Spine2",
+    check(harp.socket == "Bone_spine" && harp.host_bones.size() == 3 && harp.host_bones[0] == "Bip01 Spine2" &&
+              harp.host_bones[1] == "Bip01 Spine1",
           "mounting_for: Harfe 17685 hängt am Rücken (Bone_spine), nicht in der linken Hand");
     const Mounting flute = mounting_for(12, 17686, 5);
     check(flute.socket == "Bone_weapon_02", "mounting_for: Lute 17686 bleibt in der linken Hand");
@@ -434,6 +435,31 @@ SACRED_TEST(model_equipment_math) {
         check(hung_harp.size() == 2 && std::fabs(hung_harp[1].m[3] - 7) < 1e-4f &&
                   std::fabs(hung_harp[1].m[7] - 8) < 1e-4f && std::fabs(hung_harp[1].m[11] - 9) < 1e-4f,
               "hung_world: Harfe hängt über Weapon_bone01 am Rücken (Bip01 Spine2)");
+    }
+    // Die Harfe braucht am Rücken einen Versatz: Ihre Handfassung zeigt nach vorn (+X), ohne Klappen
+    // läge sie im Torso. Versatz aus mounting_for: 180 Grad um Z, 25 Einheiten nach hinten (-X).
+    check(harp.offset.m[0] == -1 && harp.offset.m[5] == -1 && harp.offset.m[3] == -25,
+          "mounting_for: Harfe bekommt Rücken-Versatz (180 Grad um Z, 25 nach hinten)");
+    const std::vector<GrnBone> spine2_host = {bone("__Root", 0), bone("Bip01 Spine2", 0)};
+    std::vector<Mat34> hw4(2);
+    hw4[1].m[3] = 7;
+    hw4[1].m[7] = 8;
+    hw4[1].m[11] = 9;
+    const std::vector<Mat34> harp_world = mounted_world(harp, lute, bind, spine2_host, hw4);
+    check(harp_world.size() == 2 && std::fabs(harp_world[1].m[3] + 28) < 1e-4f &&
+              std::fabs(harp_world[1].m[7] - 8) < 1e-4f && std::fabs(harp_world[1].m[11] - 9) < 1e-4f &&
+              harp_world[1].m[0] < 0,
+          "mounted_world: Harfe sitzt hinter dem Rücken (x=-28 statt 7), Höhe bleibt, Achse geklappt");
+    {
+        // Fehlt Bip01 Spine2 im Skelett, zählt der nächste Rückenname (ohne Groß-/Kleinschreibung).
+        const std::vector<GrnBone> spine1_host = {bone("__Root", 0), bone("bip01 spine1", 0)};
+        std::vector<Mat34> hw3(2);
+        hw3[1].m[3] = 1;
+        hw3[1].m[7] = 2;
+        hw3[1].m[11] = 3;
+        const std::vector<Mat34> at_spine1 = mounted_world(harp, lute, bind, spine1_host, hw3);
+        check(at_spine1.size() == 2 && std::fabs(at_spine1[1].m[3] + 34) < 1e-4f,
+              "mounted_world: ohne Spine2 hängt die Harfe an Bip01 Spine1 (ohne Groß-/Kleinschreibung)");
     }
 }
 

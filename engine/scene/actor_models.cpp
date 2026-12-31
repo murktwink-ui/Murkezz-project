@@ -6,6 +6,7 @@
 #include <iterator>
 #include <vector>
 
+#include "core/log.h"
 #include "model/equipment.h"
 #include "model/outfit.h"
 #include "rules/item_rules.h"
@@ -83,6 +84,7 @@ ActorModel* ActorModels::load(const std::string& key, const std::string& name, d
     if (mi < 0) {
         am.failed = true;
         ++stats_.failures;
+        log_line("ActorModels: Modell %s in models.pak nicht gefunden", name.c_str());
         return nullptr;
     }
     try {
@@ -102,6 +104,7 @@ ActorModel* ActorModels::load(const std::string& key, const std::string& name, d
         am.model.reset();
         am.failed = true;
         ++stats_.failures;
+        log_line("ActorModels: Modell %s nicht geladen", name.c_str());
         return nullptr;
     }
     ++stats_.loads;

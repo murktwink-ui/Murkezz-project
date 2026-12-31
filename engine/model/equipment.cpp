@@ -49,14 +49,17 @@ std::vector<Mat34> worn_world(const std::vector<GrnBone>& item_skeleton, const s
 
 std::vector<Mat34> hung_world(const std::vector<GrnBone>& item_skeleton, const std::vector<Mat34>& item_bind,
                               const std::string& socket, const std::vector<GrnBone>& host_skeleton,
-                              const std::vector<Mat34>& host_world, const std::string& host_bone) {
+                              const std::vector<Mat34>& host_world, const std::string& host_bone,
+                              const Mat34& local) {
     const int hb = find_bone(host_skeleton, host_bone);
     if (hb < 0 || size_t(hb) >= host_world.size()) return {};
     int sb = socket.empty() ? -1 : find_bone(item_skeleton, socket);
     if (sb < 0) sb = find_bone(item_skeleton, "Weapon_bone01");  // Vorgängername von Bone_weapon_01 in den
     // Spieldaten (Instrumente der Gaukler): find_bone vergleicht ohne Groß-/Kleinschreibung
     if (sb < 0) sb = 0;  // Teil ohne Steckdose: an der Wurzel gehalten
-    const Mat34 attach = strip_scale(host_world[size_t(hb)]) * inverse(strip_scale(item_bind[size_t(sb)]));
+    if (size_t(sb) >= item_bind.size()) return {};  // Teil ohne Bindematrizen: nichts zu hängen
+    const Mat34 attach =
+        strip_scale(host_world[size_t(hb)]) * inverse(strip_scale(item_bind[size_t(sb)])) * local;
     std::vector<Mat34> out(item_bind.size());
     for (size_t i = 0; i < item_bind.size(); ++i) out[i] = attach * item_bind[i];
     return out;
