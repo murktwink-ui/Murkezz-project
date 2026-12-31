@@ -634,12 +634,15 @@ Level: 1  Regeneration: 9s  Damage: +125%
   с перевёрнутой Biped-базой. Четвёртая итерация (арфа поднялась к плечам, но ушла
   вбок и висела в воздухе ребром за плечом): поворот −100° вокруг поперечной оси
   клал корпус горизонтально назад, а не плоско на спину. The current lute placement
-  uses model shift (-10, -4, +10): 10 behind the spine line, 4 to the right, and
-  10 up between the shoulder blades. `model_turn` is a three-axis Euler vector in
-  degrees (X, then Y, then Z), set to (30, 180, 180), retaining the previous Y
-  flip and adding the requested diagonal X roll and Z turn. The view from behind
-  still needs an in-game visual check. At mount time the engine logs the host bind
-  origin, basis, and final socket position so the values can be tuned.
+  uses model shift (-11.5, -4, +10): 11.5 behind the spine line, 4 to the right, and
+  10 up between the shoulder blades. `Mounting.scale` is 1.6 and multiplies only the
+  linear 3x3 part of the resulting item matrices, leaving socket translations intact.
+  `model_turn` is a three-axis Euler vector in degrees (X, then Y, then Z), set to
+  (30, 180, 180), retaining the previous Y flip and adding the requested diagonal X
+  roll and Z turn. The previous back-view position and angles were checked in game;
+  the 1.6 scale and additional backward offset still need an in-game visual check.
+  At mount time the engine logs the host bind origin, basis, and final socket position
+  so the values can be tuned.
   Если модель лютни не найдена в паках, движок пишет
   это в лог (`ActorModels: Modell ... nicht gefunden`).
 - Анимации вида 12 — арбалетные; атака идёт правой рукой (рапирой вида 1),
