@@ -41,6 +41,7 @@ struct Mounting {
     std::vector<std::string> host_bones;  // Knochen des Trägers, der erste vorhandene zählt; leer: getragen
     Vec3 model_shift;                     // Offset in model axes from the host bone (x forward, y left, z up)
     Vec3 model_turn;                      // Euler angles in degrees, applied around X, then Y, then Z
+    float scale = 1.0f;                   // Scale of the hung item's linear matrix part; 1 keeps its size
     bool worn() const { return host_bones.empty(); }
 };
 

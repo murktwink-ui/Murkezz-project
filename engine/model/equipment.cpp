@@ -31,6 +31,12 @@ Mat34 model_rotation(Vec3 degrees) {
     return rotation_xyz({degrees.x * to_radians, degrees.y * to_radians, degrees.z * to_radians});
 }
 
+void scale_linear_part(Mat34& m, float scale) {
+    if (scale == 1.0f) return;
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col) m.m[row * 4 + col] *= scale;
+}
+
 bool placed_at(const Vec3& shift, const Vec3& turn) {
     return shift.x != 0 || shift.y != 0 || shift.z != 0 || turn.x != 0 || turn.y != 0 || turn.z != 0;
 }
@@ -88,7 +94,7 @@ std::vector<Mat34> worn_world(const std::vector<GrnBone>& item_skeleton, const s
 std::vector<Mat34> hung_world(const std::vector<GrnBone>& item_skeleton, const std::vector<Mat34>& item_bind,
                               const std::string& socket, const std::vector<GrnBone>& host_skeleton,
                               const std::vector<Mat34>& host_world, const std::string& host_bone,
-                              const std::vector<Mat34>* host_bind, Vec3 model_shift, Vec3 model_turn) {
+                              const std::vector<Mat34>* host_bind, Vec3 model_shift, Vec3 model_turn, float scale) {
     const int hb = find_bone(host_skeleton, host_bone);
     if (hb < 0 || size_t(hb) >= host_world.size()) return {};
     int sb = socket.empty() ? -1 : find_bone(item_skeleton, socket);
@@ -117,7 +123,10 @@ std::vector<Mat34> hung_world(const std::vector<GrnBone>& item_skeleton, const s
                   Vec3{host_world[size_t(hb)].m[3], host_world[size_t(hb)].m[7], host_world[size_t(hb)].m[11]});
     }
     std::vector<Mat34> out(item_bind.size());
-    for (size_t i = 0; i < item_bind.size(); ++i) out[i] = attach * item_bind[i];
+    for (size_t i = 0; i < item_bind.size(); ++i) {
+        out[i] = attach * item_bind[i];
+        scale_linear_part(out[i], scale);
+    }
     return out;
 }
 

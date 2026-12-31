@@ -50,14 +50,16 @@ Mounting mounting_for(int slot, uint32_t type, int category) {
         m.host_bones = {"Bip01 Spine2"};
         if (lute) {
             // The lutes hang from their hand socket (Weapon_bone01, with the fallback in hung_world) on a
-            // chain of spine bones. The offset is in model axes (x forward, y left, z up): 10 behind the
-            // spine line, 4 to the right (negative y), and 10 up between the shoulder blades. Keep the
+            // chain of spine bones. The offset is in model axes (x forward, y left, z up): 11.5 behind the
+            // spine line, 4 to the right (negative y), and 10 up between the shoulder blades. Scale the
+            // linear matrix part by 1.6 and keep the enlarged body clear of the back armor. Keep the
             // existing 180-degree Y flip, add a 30-degree diagonal roll around X, and turn 180 degrees
             // around Z so the broad face reads from behind. hung_world converts this transform through
             // the host bone's bind pose (inv(R) * delta), whose basis is twisted against the model axes.
             m.host_bones = {"Bip01 Spine2", "Bip01 Spine1", "Bip01 Spine"};
-            m.model_shift = {-10, -4, 10};
+            m.model_shift = {-11.5f, -4, 10};
             m.model_turn = {30, 180, 180};
+            m.scale = 1.6f;
         }
     } else if (slot == kRightHand) {
         m.socket = "Bone_weapon_01";
@@ -127,13 +129,13 @@ std::vector<Mat34> mounted_world(const Mounting& m, const std::vector<GrnBone>& 
     if (m.worn()) return worn_world(item_skeleton, host_skeleton, host_world);
     for (const std::string& bone : m.host_bones) {
         std::vector<Mat34> w = hung_world(item_skeleton, item_bind, m.socket, host_skeleton, host_world, bone,
-                                          &host_bind, m.model_shift, m.model_turn);
+                                          &host_bind, m.model_shift, m.model_turn, m.scale);
         if (!w.empty()) return w;
     }
     // Kein Knochen dieses Namens: Granny liefert dann den Index 0, das Teil hängt an der Wurzel.
     if (host_skeleton.empty()) return {};
     return hung_world(item_skeleton, item_bind, m.socket, host_skeleton, host_world, host_skeleton[0].name,
-                      &host_bind, m.model_shift, m.model_turn);
+                      &host_bind, m.model_shift, m.model_turn, m.scale);
 }
 
 }  // namespace sacred
