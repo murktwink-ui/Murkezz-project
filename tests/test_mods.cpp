@@ -21,6 +21,8 @@
 #include "gamedata/gamedata.h"
 #include "gamedata/table_fields.h"
 #include "game/hero_inventory.h"
+#include "gfx/soft_renderer.h"
+#include "hud/hud_images.h"
 #include "model/grn.h"
 #include "model/mdl.h"
 #include "mods/mod_set.h"
@@ -887,6 +889,78 @@ SACRED_TEST_DATA(mods_netscript) {
     const ScriptTree byDir = ScriptTree::load_dir(path_join(game_dir, "bin/NetScript"));
     check(byDir.vectoren().find_function("ModNeu") > 0, "load_dir mit vollem Pfad bekommt die Mod-Funktionen auch");
     Vfs none(game_dir, "");
+    remove_tree(base);
+}
+
+// The Murkezz HUD atlas is an explicitly requested loose texture, not a new entry in texture.pak. An empty TEX
+// archive is enough to exercise that loader without the game data.
+SACRED_TEST(mods_murkezz_hud_atlas) {
+    const std::string base = temp_dir("sacred_mods_bard_atlas");
+    remove_tree(base);
+    make_directory(base);
+    std::vector<uint8_t> header(PakFile::kHeaderSize, 0);
+    header[0] = 'T', header[1] = 'E', header[2] = 'X', header[3] = 3;  // count at +4 stays zero
+    const std::string pak = path_join(base, "empty_texture.pak");
+    write_bytes(pak, header);
+
+    const std::shared_ptr<const ModSet> set = ModSet::load(base, path_join(repo_dir(), "mods"));
+    check(set && set->mods().size() == 1 && set->mods()[0].folder == "murkezz-mod",
+          "Murkezz-Mod 0.6 loads with engine 0.17 and no game directory");
+    set_active_mods(set);
+    const ModFile* file = set->texture(hud::HudImages::kBardAtlas);
+    check(file && file_exists(file->path), "the dedicated Bard atlas is present in the active mod");
+    if (!file) {
+        set_active_mods(std::shared_ptr<const ModSet>());
+        remove_tree(base);
+        return;
+    }
+
+    const Image atlas = load_image_file(file->path);
+    check(atlas.width == 256 && atlas.height == 256 && atlas.pixels.size() == 256 * 256,
+          "the Bard atlas decodes as 256 x 256 RGBA");
+    check((atlas.at(32, 32) >> 24) != 0 && (atlas.at(255, 255) >> 24) == 0,
+          "icon cells are opaque and unused atlas space is transparent");
+    std::vector<uint64_t> hashes;
+    for (const int y : {0, 64})
+        for (const int x : {0, 64, 128}) {
+            uint64_t hash = 1469598103934665603ull;
+            for (int dy = 0; dy < 64; ++dy)
+                for (int dx = 0; dx < 64; ++dx) {
+                    hash ^= atlas.at(x + dx, y + dy);
+                    hash *= 1099511628211ull;
+                }
+            hashes.push_back(hash);
+        }
+    std::sort(hashes.begin(), hashes.end());
+    check(std::adjacent_find(hashes.begin(), hashes.end()) == hashes.end(),
+          "grey, pale and vivid cells are distinct for both replacement arts");
+
+    {
+        TextureArchive tex(pak);
+        check(tex.count() == 0 && tex.find(hud::HudImages::kBardAtlas) < 0,
+              "the minimal TEX fixture has no archive entry for the loose atlas");
+        SoftRenderer soft(64, 64);
+        hud::HudImages images;
+        images.load(tex, soft);
+        check(images.atlas(hud::HudImages::kBardAtlas) != 0 && images.atlas("GUI_main_03.TGA") == 0,
+              "only the explicitly requested loose atlas resolves from the empty archive");
+        const int original[] = {570, 571, 572, 624, 625, 626};
+        const int replacement[] = {9001, 9002, 9003, 9004, 9005, 9006};
+        for (int i = 0; i < 6; ++i)
+            check(hud::piece_for_draw(images, original[i]) == replacement[i] &&
+                      hud::hud_piece(replacement[i]) &&
+                      std::string(hud::hud_piece(replacement[i])->atlas) == hud::HudImages::kBardAtlas,
+                  "Bard icon piece " + std::to_string(original[i]) + " resolves to its dedicated cell");
+        check(hud::piece_for_draw(images, 569) == 569 && hud::piece_for_draw(images, 623) == 623,
+              "unrelated shared atlas pieces are not replaced");
+        images.release(soft);
+        check(hud::piece_for_draw(images, 570) == 570, "releasing the atlas restores the original icon fallback");
+    }
+
+    hud::HudImages fallback;
+    check(hud::piece_for_draw(fallback, 570) == 570 && hud::piece_for_draw(fallback, 626) == 626,
+          "without the optional atlas both original icon sets remain in use");
+    set_active_mods(std::shared_ptr<const ModSet>());
     remove_tree(base);
 }
 

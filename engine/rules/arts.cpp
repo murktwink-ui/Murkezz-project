@@ -65,6 +65,34 @@ float weapon_art_attack_factor(int level) {
     return 1.3f + 0.125f * float(level);
 }
 
+int bard_chain_targets(int level) {
+    return std::clamp(2 + std::max(1, level), 2, 5);
+}
+
+float bard_chain_range(int level) {
+    return 260.0f + 20.0f * float(std::max(1, level));
+}
+
+float bard_chain_first_range() {
+    return 600.0f;
+}
+
+float bard_chain_damage(const WeaponArtRecord& a, int level) {
+    return std::max(0.0f, a.b_base + a.b_step * float(std::max(1, level)));
+}
+
+float bard_song_speed(const WeaponArtRecord& a, int level) {
+    return std::max(0.0f, a.factor_base + a.factor_step * float(std::max(1, level)));
+}
+
+float bard_song_duration(const WeaponArtRecord& a, int level) {
+    return std::max(0.0f, a.b_base + a.b_step * float(std::max(1, level)));
+}
+
+float bard_song_radius(const WeaponArtRecord& a, int level) {
+    return std::max(0.0f, float(a.c_base + a.c_step * std::max(1, level)));
+}
+
 int art_percent(float factor) {
     // NOLINTNEXTLINE(bugprone-incorrect-roundings): wie die Exe: 0,5 addieren und abschneiden
     return static_cast<int>(100.0 * double(factor) - 100.0 + 0.5);

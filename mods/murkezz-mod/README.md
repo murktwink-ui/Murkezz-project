@@ -13,6 +13,19 @@
 кадров и игрового времени и пишет строки в `sacred.log`, см. раздел «Lua-скрипт мода» ниже.
 Место под будущие замены моделей/анимаций уже описано ниже.
 
+## Bard replacement arts 1003 and 1057 (engine 0.17, mod 0.6)
+
+The class-2 Bard stand-in now has four separate arts. Rapier Thrust 1055 and Lute Song 68 keep their previous game rules. Lute Song 68 only gains a persistent blue particle aura. The two replacements have their own executor in `engine/game/arts_bard.cpp`; creature spell art 1003 and the other classes' generic Jump/Sweep arts are unchanged.
+
+| Art | Name | Rules |
+|---|---|---|
+| 1003 | Bard Chain Step | First target within 600 units, then the nearest unhit target within `260 + 20 × level`. At most `min(2 + level, 5)` targets, each hit at most once, with 0.22 seconds between teleports. Each hit uses damage factor `1.8 + 0.2 × level`; regeneration is `9 + 6 × level` seconds. |
+| 1057 | Bard War Song | Self-centered attack/movement speed bonus `0.10 + 0.02 × level` for `10 + 2 × level` seconds; regeneration `12 + 4 × level` seconds. The blue aura follows the hero with visual radius `180 + 10 × level`. Recasting is locked while the effect is active. Its effect key is separate from song 68, so the two speed bonuses stack. |
+
+Every chain teleport requires the same floor, a clear line, and a walkable landing beside the target. Player cancellation, a dead or invalid target, or the absence of a valid landing ends the chain. Pending teleports and the set of targets already hit are saved; loading an older action record migrates 1003/1057 to the special executor. The cast pose and hero ownership remain held until the delayed chain ends.
+
+The six icon states come from `textures/MURKEZZ_BARD_ICONS.PNG`, a dedicated 256×256 atlas. The shared HUD piece resolver uses it for the bar, art page, combos, held cursor, and cooldown crops. Without a valid atlas, the original icons 570–572 and 624–626 remain as fallback. Regenerate it with `sh tools/mods/make_bard_icons.sh` from the repository root; the vector source is `tools/mods/bard_icons.mvg`.
+
 ## Структура
 
 ```
@@ -22,6 +35,8 @@ mods/
     ├── mod.ini             # описание мода (name, version, author, script, api, ...)
     ├── README.md           # этот файл
     ├── main.lua            # Луa-скрипт мода (задача №5): счётчик кадров/времени, логи
+    ├── textures/
+    │   └── MURKEZZ_BARD_ICONS.PNG  # 1003/1057: grey/pale/vivid, eigene 256×256-Atlas
     ├── tables/
     │   ├── Items.csv       # новые типы лютен 17685–17687: модель, категория оружия (задача №6)
     │   └── Weapon.csv      # рапиру (1724), лютню (1732) и три лютни 17685–17687: урон/A/D/цена/вид
@@ -85,20 +100,17 @@ sacred.exe -mods <путь-к-папке-mods> -preview menu
 `engine/mods/mod_set.cpp`, `load_mods`/`scan_mod`):
 
 ```
-Mods: 1 aktiv (...\load_order.txt), Engine 0.16
-  1. Murkezz-Mod 0.5 von Murkezz [murkezz-mod]: ...
-Mod-Inhalt: 1 Mods: 0 Texturen, 0 Modelle, 0 Töne, 13 Texte, 8 Tabellenzeilen, 0 Skriptdateien, 1 Dateien
-Mods: 13 Texte für "us" gesetzt (10 neu)
+Mods: 1 aktiv (...\load_order.txt), Engine 0.17
+  1. Murkezz-Mod 0.6 von Murkezz [murkezz-mod]: ...
+Mod-Inhalt: 1 Mods: 1 Texturen, 0 Modelle, 0 Töne, 22 Texte, 8 Tabellenzeilen, 0 Skriptdateien, 1 Dateien
+Mods: 22 Texte für "us" gesetzt (19 neu)
 Mods: 5 Sätze in Weapon geändert
 Mods: 3 Sätze in Items geändert
 ```
 
 `main.lua` числится среди `Dateien`: `scan_mod` (`engine/mods/mod_set.cpp`) кладёт в `files_`
 всё, что не попадает в textures/models/sounds/text/tables/netscript, включая корневой скрипт.
-Число «neu» — ключей, которых нет в `global.res` оригинала: три исходных ключа
-(`UI_MAINMENU_CAMPAIGN_SACRED`, `1724`, `1732`) есть в игре, десять новых
-(`60001`–`60004`, `SKILL_DESC_2`, `SKILL_DESC_25`, `SKILL_DESC_NEW`, `17685`–`17687`) — нет; проверить по
-локальной GOG 2.28. Луa-скрипт грузится позже: `Mod-Skripte: 1 laufen, 0 gestoppt`.
+“neu” counts keys absent from the original `global.res`: the three original keys (`UI_MAINMENU_CAMPAIGN_SACRED`, `1724`, `1732`) exist in the game; the other 19 are new (`60001`–`60006`, the two `ART_DESC_*` keys, five `UI_ART_*` labels, three `SKILL_DESC_*` keys, and `17685`–`17687`). Verify the count against a local GOG 2.28 installation. The Lua script loads later: `Mod-Skripte: 1 laufen, 0 gestoppt`.
 
 Визуально: в главном меню заголовок кампании вместо `Ancaria Campaign`
 станет `Oskolochny Krai — Murkezz test` (ключ
@@ -227,8 +239,8 @@ sacred.exe -mods <путь-к-папке-mods> -preview mods
 sacred.exe -preview mods
 ```
 
-В `sacred.log`: `Mods: 1 aktiv`, `Mod-Inhalt: ... 10 Texte, 2 Tabellenzeilen, 0 Skriptdateien, 1 Dateien ...`,
-`Mods: 10 Texte für "us" gesetzt (7 neu)`, `Mods: 2 Sätze in Weapon geändert`, без
+В `sacred.log`: `Mods: 1 aktiv`, `Mod-Inhalt: ... 22 Texte, 8 Tabellenzeilen, 0 Skriptdateien, 1 Dateien ...`,
+`Mods: 22 Texte für "us" gesetzt (19 neu)`, `Mods: 5 Sätze in Weapon geändert`, без
 `Mod-Tabelle Weapon ... gibt es nicht` (такого нет — оба id есть в `Weapon.pak`)
 и без `Mods: aus im Original-Modus` (значит, не использован `-original`).
 `-preview menu` дополнительно показывает заголовок кампании
@@ -339,14 +351,7 @@ sacred.exe -mods <путь-к-папке-mods> -cheat-menu
   (id 2 из концепта); другие герои их через руны/`-cheat-arts` не получают
   (`art_kind_for` для них возвращает 0). Настоящий класс барда — отдельная
   задача поверх этого прототипа.
-- **Новые исполнители не понадобились.** Рапира — это существующий
-  `ArtStyle::Hardhit` (один удар в точке движения, `HeroArts::run`/`strike`
-  с фактором из записи оружия, клип слота 0 = обычная атака): достаточно
-  новой записи `WeaponArtRecord` и одного `case` в `art_style()`.
-  Песня — это существующий `ArtStyle::Spell` с общим `cast()` (ветка по
-  умолчанию читает пары Attack/Defense/Speed из записи заклинания и вешает
-  эффект на героя): достаточно новой записи `SpellRecord` и одного `case`.
-  Новых файлов `arts_bard.cpp` не требуется.
+- **Two generic arts and two dedicated executors.** Rapier Thrust 1055 keeps `ArtStyle::Hardhit`, and Lute Song 68 keeps the generic `ArtStyle::Spell` cast. The later replacements 1003 and 1057 cannot use those generic paths: `engine/game/arts_bard.cpp` implements their chain, aura, cancellation, pose, and save behavior, with `bard_motion()` ahead of the original Gladiator motion lookup. Creature art 1003 has a separate executor and is not changed.
 - **Свободные ID есть внутри рабочих диапазонов:** оружие 1055 (между 1054
   Серафимы и группой гладиатора с 1057) и заклинание 68 (между 67 демона и 69).
   Оба попадают в цикл `learn_all` (1–72 и 1000–1103) и в `is_weapon_art`.
@@ -375,7 +380,7 @@ sacred.exe -mods <путь-к-папке-mods> -cheat-menu
 Нужно: сборка с этим коммитом, моды **включены** (без `-original`, папка
 `mods/` из репозитория рядом с exe или ключ `-mods <.../mods>`; в
 `load_order.txt` строка `murkezz-mod`). В `sacred.log` должны быть строки
-`Mods: 10 Texte für "us" gesetzt (7 neu)` — иначе имена умений будут пустыми.
+`Mods: 22 Texte für "us" gesetzt (19 neu)` — иначе имена умений будут пустыми.
 Умения выдаются только читом `-cheat-arts` (`learn_all`): в обычном старте
 барда/гладиатора их нет, как и стартовых рун на них.
 

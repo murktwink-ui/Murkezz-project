@@ -50,7 +50,7 @@ script = main.lua
 api = 1
 ```
 
-Alle Schlüssel sind freiwillig; deutsche Namen gehen auch (`autor`, `beschreibung`, `mindestversion`). Ohne `name` gilt der Ordnername. `min_engine` ist die kleinste Engine-Version, mit der der Mod läuft; die Engine nennt ihre im Log (`Mods: 1 aktiv (...), Engine 0.16`). Ist die Engine älter, wird der Mod übersprungen. `script` und `api` gehören zu Lua-Mods (Abschnitt unten): `script` ist die Lua-Datei im Mod-Ordner, `api` die Version der Lua-Schnittstelle, für die der Mod geschrieben ist (diese Engine: `1`). Ein Mod mit neuerer `api` gilt wie einer mit zu hoher `min_engine` als nicht ladbar und wird übersprungen; der Launcher zeigt ihn rot. Groß- und Kleinschreibung der Schlüssel ist egal, Kommentare beginnen mit `;` oder `#`, der erste Eintrag eines Schlüssels gilt.
+Alle Schlüssel sind freiwillig; deutsche Namen gehen auch (`autor`, `beschreibung`, `mindestversion`). Ohne `name` gilt der Ordnername. `min_engine` ist die kleinste Engine-Version, mit der der Mod läuft; die Engine nennt ihre im Log (`Mods: 1 aktiv (...), Engine 0.17`). Ist die Engine älter, wird der Mod übersprungen. `script` und `api` gehören zu Lua-Mods (Abschnitt unten): `script` ist die Lua-Datei im Mod-Ordner, `api` die Version der Lua-Schnittstelle, für die der Mod geschrieben ist (diese Engine: `1`). Ein Mod mit neuerer `api` gilt wie einer mit zu hoher `min_engine` als nicht ladbar und wird übersprungen; der Launcher zeigt ihn rot. Groß- und Kleinschreibung der Schlüssel ist egal, Kommentare beginnen mit `;` oder `#`, der erste Eintrag eines Schlüssels gilt.
 
 ## Was ein Mod-Ordner enthalten kann
 
@@ -74,6 +74,7 @@ Groß- und Kleinschreibung der Datei- und Ordnernamen ist überall egal.
 - **TGA**: Echtfarbe 15/16/24/32 Bit, Graustufen 8 Bit, Farbtabelle 8 Bit, jeweils ungepackt oder RLE; erste Zeile oben oder unten. 24 Bit ist deckend; ein 32-Bit-TGA, dessen Alpha überall 0 ist und das keine Alpha-Bits angibt, gilt ebenfalls als deckend.
 - **Gleiche Größe wie das Original verwenden.** Die Engine nimmt jede Größe, aber Atlanten (Oberfläche, Bodenkacheln, `MIX....444`) werden in Pixeln ausgeschnitten; ein anders großes Bild verschiebt dann die Ausschnitte. Das Log warnt: `Mod-Textur X: 512x128 statt 1024x256 wie im Original`.
 - Den Namen und die Größe einer Textur zeigt die Prüfansicht `sacred.exe -preview textures -gallery <nummer>`.
+- Since engine 0.17, an explicitly requested loose HUD atlas can also be loaded directly from `textures/` without an archive entry. Currently this applies only to `MURKEZZ_BARD_ICONS.PNG` or `.TGA`; it must be 256×256. If it is absent or invalid, the original icon pieces remain in use. This exception does not add entries to `texture.pak`.
 
 ### Texte: `text/us.txt`
 
@@ -192,7 +193,7 @@ Wiederholbar: bei gleicher Folge von Ereignissen und Argumenten tut ein Mod imme
 Benutzen: Inhalt von `mods-example/` nach `mods/` neben `sacred.exe` kopieren (oder `-mods <repo>/mods-example`). Das Log zeigt dann:
 
 ```
-Mods: 2 aktiv (...\load_order.txt), Engine 0.16
+Mods: 2 aktiv (...\load_order.txt), Engine 0.17
   1. Beispiel-Mod: Abendhimmel 1.0 von re-sacredgold [beispiel]: Abendhimmel im Hauptmenü, ...
   2. Beispiel-Mod: Lua-Skript 1.0 von re-sacredgold [lua-beispiel]: Zählt Spielbilder und würfelt ...
 Mod-Inhalt: 2 Mods: 1 Texturen, 0 Modelle, 0 Töne, 2 Texte, 1 Tabellenzeilen, 1 Skriptdateien, 0 Dateien

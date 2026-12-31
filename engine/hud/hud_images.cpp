@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <exception>
 
 #include "assets/texture.h"
+#include "core/image_file.h"
 #include "core/log.h"
 #include "gfx/renderer.h"
+#include "mods/mod_set.h"
 #include "rules/arts.h"
 #include "ui/ui.h"
 
@@ -204,6 +207,14 @@ const HudPiece kPieces[] = {
     {320, "GUI_main_12.TGA", 148, 221, 188, 178},
     {321, "GUI_main_12.TGA", 188, 221, 148, 178},
 #include "hud/art_pieces.inc"
+    // Optional Murkezz replacements, resolved only while their dedicated atlas is loaded. Six 64 x 64 cells in a
+    // 256 x 256 texture; the original ids 570..572 and 624..626 remain the fallback without the mod.
+    {9001, "MURKEZZ_BARD_ICONS.TGA", 0, 0, 63, 63},
+    {9002, "MURKEZZ_BARD_ICONS.TGA", 64, 0, 127, 63},
+    {9003, "MURKEZZ_BARD_ICONS.TGA", 128, 0, 191, 63},
+    {9004, "MURKEZZ_BARD_ICONS.TGA", 0, 64, 63, 127},
+    {9005, "MURKEZZ_BARD_ICONS.TGA", 64, 64, 127, 127},
+    {9006, "MURKEZZ_BARD_ICONS.TGA", 128, 64, 191, 127},
     // The symbols of the four combos (read in the GOG exe 2.28 at 0x9ECEB0): grey, pale, vivid.
     {801, "GUI_combo01.TGA", 0, 128, 63, 191},
     {802, "GUI_combo01.TGA", 0, 64, 63, 127},
@@ -351,6 +362,20 @@ const HudPiece* hud_pieces(size_t* count) {
     return kPieces;
 }
 
+int piece_for_draw(const HudImages& img, int index) {
+    int replacement = 0;
+    switch (index) {
+        case 570: replacement = 9001; break;
+        case 571: replacement = 9002; break;
+        case 572: replacement = 9003; break;
+        case 624: replacement = 9004; break;
+        case 625: replacement = 9005; break;
+        case 626: replacement = 9006; break;
+        default: return index;
+    }
+    return img.atlas(HudImages::kBardAtlas) ? replacement : index;
+}
+
 ArtImages art_images(uint32_t kind, uint32_t id) {
     // Die Bildnummern stehen in den beiden Tabellen der Kunst (rules/arts.h).
     if (kind == 1) {
@@ -461,19 +486,37 @@ uint32_t talk_icon_pulse(double seconds, uint32_t creature_id) {
 }
 
 void HudImages::load(const TextureArchive& tex, Renderer& r) {
-    auto add = [&](const std::string& name) {
+    auto add = [&](const std::string& name, bool mod_only = false) {
         const std::string key = upper(name);
         if (atlases_.count(key)) return;
         const int i = tex.find(key);
         TextureId id = 0;
-        if (i >= 0) id = r.create_texture(tex.decode(uint32_t(i)));
-        if (!id) {
+        if (i >= 0) {
+            id = r.create_texture(tex.decode(uint32_t(i)));
+        } else if (mod_only) {
+            // Archive mods replace existing entries. This explicitly requested HUD atlas is the one exception: the
+            // engine can load its loose file directly, while an absent or broken atlas simply keeps the old icons.
+            if (const ModFile* file = active_mods()->texture(key)) {
+                try {
+                    const Image image = load_image_file(file->path);
+                    if (image.width == 256 && image.height == 256)
+                        id = r.create_texture(image);
+                    else
+                        log_line("Oberfläche: Mod-Textur %s ist nicht 256x256", key.c_str());
+                } catch (const std::exception& e) {
+                    log_line("Oberfläche: Mod-Textur %s: %s", key.c_str(), e.what());
+                }
+            }
+        }
+        if (!id && !mod_only) {
             ++missing_;
             log_line("Oberfläche: Textur %s fehlt", key.c_str());
         }
         atlases_[key] = id;
     };
-    for (const HudPiece& p : kPieces) add(p.atlas);
+    for (const HudPiece& p : kPieces)
+        if (upper(p.atlas) != upper(HudImages::kBardAtlas)) add(p.atlas);
+    add(HudImages::kBardAtlas, true);
     for (int icon = 0; icon < 0x24; ++icon)
         if (const char* t = talk_icon_image(icon).texture) add(t);
     for (int i = 1; i <= 6; ++i) add("GUI_BOOK_BASE" + std::to_string(i) + ".TGA");
@@ -498,7 +541,7 @@ TextureId HudImages::atlas(const std::string& name) const {
 
 void draw_piece(Ui& ui, const HudImages& img, int index, RectF dst, Anchor a, uint32_t color, BlendMode blend,
                 uint8_t flip) {
-    const HudPiece* p = hud_piece(index);
+    const HudPiece* p = hud_piece(piece_for_draw(img, index));
     if (!p || !ui.renderer()) return;
     if (dst.w <= 0) dst.w = p->width();
     if (dst.h <= 0) dst.h = p->height();
@@ -507,7 +550,7 @@ void draw_piece(Ui& ui, const HudImages& img, int index, RectF dst, Anchor a, ui
 
 void draw_piece_part(Ui& ui, const HudImages& img, int index, float sx, float sy, float sw, float sh, RectF dst,
                      Anchor a, uint32_t color) {
-    const HudPiece* p = hud_piece(index);
+    const HudPiece* p = hud_piece(piece_for_draw(img, index));
     if (!p || !ui.renderer() || sw <= 0 || sh <= 0) return;
     const float l = std::min(p->l, p->r), t = std::min(p->t, p->b);
     const Quad q{(l + sx) / 256.0f, (t + sy) / 256.0f, (l + sx + sw) / 256.0f, (t + sy + sh) / 256.0f};
@@ -516,7 +559,7 @@ void draw_piece_part(Ui& ui, const HudImages& img, int index, float sx, float sy
 
 void draw_piece_rotated(Ui& ui, const HudImages& img, int index, float cx, float cy, float angle, Anchor a,
                         uint32_t color, float crop_w) {
-    const HudPiece* p = hud_piece(index);
+    const HudPiece* p = hud_piece(piece_for_draw(img, index));
     if (!p || !ui.renderer()) return;
     const float cw = crop_w > 0 && crop_w < p->width() ? crop_w : p->width();
     const float hw = cw * 0.5f, hh = p->height() * 0.5f;

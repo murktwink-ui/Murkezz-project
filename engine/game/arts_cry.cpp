@@ -10,7 +10,7 @@
 namespace sacred::game {
 namespace {
 
-constexpr uint16_t kJumpInPulk = 2098, kNeckbreaker = 2099, kAura = 2101, kHandOfGod = 2102, kWeaponThrow = 2103;
+constexpr uint16_t kNeckbreaker = 2099, kAura = 2101, kHandOfGod = 2102, kWeaponThrow = 2103;
 
 // BATTLECRY_01..10 of the class, line 0..9; the Mage's ids come in three runs.
 uint16_t battle_cry(int type, int line) {
@@ -48,8 +48,8 @@ void HeroArts::cry(bool at_order) {
     const bool coin = cry_dice_() % 2 == 0;
     uint16_t own = 0;
     bool sure = false;
-    if (id == 1003) {
-        own = kJumpInPulk;
+    if (id == 1003 || id == 1057) {
+        own = kAura;  // Murkezz replacements: neither the old jump cry nor the old multi-hit sweep
         sure = true;
     } else if (id >= 1009 && id <= 1011) {
         own = uint16_t(kNeckbreaker + (coin ? 0 : 1));

@@ -191,7 +191,9 @@ const WeaponArtRecord kArts[] = {
     {1000, 8193, {624, 625, 626}, 1, 5.0f, 3.0f, 0.8f, 0.1f, 0.0f, 0.0f, 160, 20, 130, 0x0, 1},
     {1001, 8194, {621, 622, 623}, 1, 5.0f, 3.0f, 1.8f, 0.2f, 0.0f, 0.0f, 0, 0, 130, 0x0, 1},
     {1002, 8195, {618, 619, 620}, 1, 10.0f, 6.0f, 0.8f, 0.05f, 0.0f, 0.0f, 0, 0, 130, 0x0, 1},
-    {1003, 8196, {570, 571, 572}, 1, 9.0f, 6.0f, 190.0f, 10.0f, 1.8f, 0.2f, 0, 0, -290, 0x2, 1},
+    // Murkezz Bard replacement: a unique-target teleport chain. b_* is the damage of each hit; the new chain
+    // tuning lives in rules::bard_chain_* and game/arts_bard.cpp, not in the original Jump executor.
+    {1003, 60005, {570, 571, 572}, 1, 9.0f, 6.0f, 190.0f, 10.0f, 1.8f, 0.2f, 0, 0, -290, 0x2, 1},
     {1004, 8199, {651, 652, 653}, 1, 7.0f, 5.5f, 2.35f, 0.35f, 0.0f, 0.0f, 0, 0, 0, 0x10, 2},
     {1005, 8201, {654, 655, 656}, 0, 25.0f, 15.0f, 50.0f, 144.0f, 77.0f, 20.0f, 20, 0, 0, 0x10, 2},
     {1006, 8202, {642, 643, 644}, 1, 15.0f, 9.0f, 1.0f, 0.4f, 0.0f, 0.0f, 10, 130, 0, 0x10, 2},
@@ -245,7 +247,9 @@ const WeaponArtRecord kArts[] = {
     // Murkezz-Mod Aufgabe 3 (nicht aus der Exe): Bard Rapier Thrust 1055, free slot before the Gladiator group
     // ab 1057. Name 60001; wie ein Hardhit (game/arts.cpp, ArtStyle::Hardhit) zu 130 Abstand aufs Ziel.
     {1055, 60001, {621, 622, 623}, 1, 6.0f, 3.0f, 2.0f, 0.25f, 0.0f, 0.0f, 0, 0, 130, 0x2, 1},
-    {1057, 8260, {624, 625, 626}, 1, 5.0f, 3.0f, 0.8f, 0.1f, 0.0f, 0.0f, 160, 20, 130, 0x2, 1},
+    // Murkezz Bard replacement: a self-centered song aura, not the original Sweep. factor_* is the speed share,
+    // b_* the duration in seconds and c_* the visual radius; launch self and distance 0 are intentional.
+    {1057, 60006, {624, 625, 626}, 5, 12.0f, 4.0f, 0.10f, 0.02f, 10.0f, 2.0f, 180, 10, 0, 0x2, 1},
     {1058, 8261, {621, 622, 623}, 1, 5.0f, 3.0f, 1.8f, 0.2f, 0.0f, 0.0f, 0, 0, 130, 0x2, 0},
     {1059, 8262, {618, 619, 620}, 1, 10.0f, 5.0f, 0.75f, 0.05f, 0.0f, 0.0f, 0, 0, 130, 0x2, 1},
     {1060, 8263, {627, 628, 629}, 1, 5.0f, 3.0f, 0.88f, 0.12f, 55.0f, 7.0f, 1000, 0, 130, 0x2, 1},

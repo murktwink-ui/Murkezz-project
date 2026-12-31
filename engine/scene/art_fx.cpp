@@ -122,6 +122,16 @@ constexpr FxPair kNone{};
 // 1061 bis 1064 Waldelfe, 1065 bis 1068 Dunkelelfe, 1069 bis 1072 Seraphim, 1073 bis 1076 und 1038 bis 1041 Vampirin,
 // 1078 bis 1081 Zwerg, 1090 bis 1093 Dämonin, 1000 bis 1002 und 1009 Magier).
 const ArtFxSpec kSpecs[] = {
+    // ---- Murkezz Bard: presentation-only chain id and persistent blue song auras ----
+    {game::kBardChainFx,
+     game::kBardChainFx,
+     {Fx::LightningFlash, Fx::AuraRise},
+     {Fx::LightningColumn, Fx::ImpactBlue},
+     {Fx::ImpactBlue, Fx::LightningFlash},
+     kNone,
+     kNone},
+    {68, 68, {Fx::AuraRise, Fx::ImpactBlue}, kNone, kNone, {Fx::AuraRise, Fx::ZoneGlow}, kNone},
+    {1057, 1057, {Fx::AuraRise, Fx::ImpactBlue}, kNone, kNone, {Fx::AuraRise, Fx::ZoneGlow}, kNone},
     // ---- Seraphim: Waffenkünste ----
     {1017, 1017, kNone, {Fx::DustRing}, {Fx::HitSera}, kNone, kNone},
     {1003, 1003, kNone, {Fx::DustRing}, {Fx::HitSera}, kNone, kNone},
@@ -224,6 +234,7 @@ bool art_draws_fx(int art, game::ArtVisual::Kind kind) {
     if (!s) return false;
     switch (kind) {
         case game::ArtVisual::Kind::Ring:
+        case game::ArtVisual::Kind::Aura:
             return s->zone.any();
         case game::ArtVisual::Kind::Bolt:
             return s->trail.any();
@@ -263,7 +274,7 @@ int ArtEffects::wave(Particles& particles, const std::vector<game::ArtVisual>& v
         if (v.floor != floor || v.kind == game::ArtVisual::Kind::Burst) continue;
         const ArtFxSpec* s = art_fx_spec(v.art);
         if (!s) continue;
-        const bool ring = v.kind == game::ArtVisual::Kind::Ring;
+        const bool ring = v.kind == game::ArtVisual::Kind::Ring || v.kind == game::ArtVisual::Kind::Aura;
         const FxPair& pair = ring ? s->zone : s->trail;
         for (const Fx fx : {pair.a, pair.b}) {
             if (fx == Fx::None) continue;

@@ -84,14 +84,10 @@ Clip art_clip(int id, int c) {
             return {152, 1.0f, false};
         case 1059:
             return {pick(210, 212, 213, 211, 216, 211)};
-        case 1057:
-            return {pick(220, 221, 222, 220, 220, 220)};
         case 1058:
             return {pick(201, 203, 204, 202, 207, 202)};
         case 1060:
             return {148, 1.0f, false};
-        case 1003:
-            return {144, 1.0f, false};
         case 1013:
             return {147, 1.0f, false};
         case 1067:
@@ -333,7 +329,6 @@ ArtStyle art_style(int id) {
             return ArtStyle::Flurry;
         case 1000:
         case 1038:
-        case 1057:
         case 1061:
         case 1065:
         case 1069:
@@ -351,7 +346,6 @@ ArtStyle art_style(int id) {
         case 1009:
         case 1064:
             return ArtStyle::ClipOnly;
-        case 1003:
         case 1017:
             return ArtStyle::Jump;
         case 1013:
@@ -692,13 +686,15 @@ bool HeroArts::shoots(double distance) const {
 
 bool HeroArts::spares_hero() const {
     // While 1010 holds its target the Gladiator is spared (+0x200 bit 0x10, 0x5030AF).
-    return playing() && (action_.style == ArtStyle::Jump || action_.style == ArtStyle::Boon ||
-                         (action_.id == 1010 && !action_.acted));
+    return chain_active() ||
+           (playing() && (action_.style == ArtStyle::Jump || action_.style == ArtStyle::Boon ||
+                          (action_.id == 1010 && !action_.acted)));
 }
 
 FightPose HeroArts::pose() const {
     FightPose p;
-    if (!playing() || action_.slot < 0) return p;
+    // finish() clears only the id; a delayed chain keeps the last cast pose until its final teleport.
+    if ((!playing() && !chain_active()) || action_.slot < 0) return p;
     p.action = FightPose::Action::Art;
     p.time = action_.t * action_.rate;
     p.variant = action_.slot;
@@ -781,6 +777,8 @@ ArtOrder HeroArts::make(uint16_t id, uint32_t target, double x, double y, int fl
     const int step_level = combo_.level;  // of a combo step: made at it, whether the art is ready or not
     if (combo_.run && !step_level) return ArtOrder::Busy;
     if (c_.hero_dead() || c_.spells().hero_held()) return ArtOrder::Refused;
+    // A cast chain owns the hero until its delayed teleports are done; it is not replaced by a newer order.
+    if (chain_active()) return ArtOrder::Busy;
     if (playing() && !action_.acted) return ArtOrder::Busy;
     if (!combo_.run && !action_.id) combo_.mark = 0;  // the hero was idle (0x542C91)
     update_times();
@@ -822,7 +820,8 @@ ArtOrder HeroArts::make(uint16_t id, uint32_t target, double x, double y, int fl
         return ArtOrder::Recharging;
     }
     // Wirkungen mit dem Zauber als Schlüssel halten ihn gesperrt (0x51D840).
-    if (sp && (effect_left(id) > 0 || (id == 18 && target && holds(target)))) return ArtOrder::Locked;
+    if ((sp || id == 1057) && (effect_left(id) > 0 || (id == 18 && target && holds(target))))
+        return ArtOrder::Locked;
     if (id == 19) {
         const CreatureFight* f = c_.ensure(target);
         const CreatureRecord* rec = s_.data().creatures.find(uint32_t(t->type));
@@ -861,6 +860,7 @@ ArtOrder HeroArts::make(uint16_t id, uint32_t target, double x, double y, int fl
 }
 
 void HeroArts::reset() {
+    cancel_bard();
     finish();
     if (flying_.object) land_throw(flying_.x0, flying_.y0);
     combo_ = ComboRun();
@@ -870,6 +870,7 @@ void HeroArts::reset() {
     areas_.clear();
     bolts_.clear();
     later_.clear();
+    bard_chain_hit_.clear();
     summons_.clear();
     kills_seen_.clear();
     zones_.clear();
@@ -939,10 +940,15 @@ void HeroArts::begin(bool at_order) {
     sound(start_sound(a.id), h.x, h.y, h.floor);
     cry(at_order);
     // Beginn der Regeneration beim Start: Rundum (der Gladiator erst ab 0,3), Wirbelschlag, Schleuderklingen.
-    if ((a.style == ArtStyle::Sweep && a.id != 1057) || a.style == ArtStyle::Whirl || a.id == 1054) start_regen();
+    if (a.style == ArtStyle::Sweep || a.style == ArtStyle::Whirl || a.id == 1054) start_regen();
 }
 
 bool HeroArts::act(double dt, bool world_tick) {
+    if (chain_active()) {
+        // The delayed chain is saved in later_; tick_bard performs its teleports before this call.
+        s_.game().stop();
+        return true;
+    }
     if (!action_.id) return false;
     if (action_.approaching)
         walk_to_action(dt);
@@ -1036,8 +1042,9 @@ bool HeroArts::blade_at(double& x, double& y, double& radius) const {
 
 // Schlag einer Waffenkunst (0x4EA3F0, 0x56B130): Angriff A (1,3 + 0,125 L), Schaden mal Faktor, mit zwei Waffen
 // oder der Waffenart 8 halb.
-bool HeroArts::strike(uint32_t id, float factor, StrikeRoll roll) {
+bool HeroArts::strike(uint32_t id, float factor, StrikeRoll roll, uint16_t art, int level) {
     const bool plain = roll == StrikeRoll::Sure;
+    const int art_level = level > 0 ? level : action_.level;
     if (!alive(id) || !c_.attackable(id)) return false;
     Creature* t = c_.creature(id);
     const HeroInventory& inv = hero().inventory();
@@ -1050,13 +1057,13 @@ bool HeroArts::strike(uint32_t id, float factor, StrikeRoll roll) {
     ctx.attacker_player = true;
     ctx.attacker_weapon = c_.holds_weapon(c_.hero_.weapon_type);
     ctx.event_factor = plain ? 1.0f : halved ? factor * 0.5f : factor;
-    ctx.attack_factor = plain ? 1.0f : rules::weapon_art_attack_factor(action_.level);
+    ctx.attack_factor = plain ? 1.0f : rules::weapon_art_attack_factor(art_level);
     ctx.no_roll = plain;
     const double tx = t->x, ty = t->y;
     const int tfloor = t->floor;
     c_.hero_land_hit(*t, &ctx);
     ++strikes_;
-    fx(ArtFx::Role::Hit, tx, ty, tfloor, 0, 0xffffffffu);
+    fx(ArtFx::Role::Hit, tx, ty, tfloor, 0, 0xffffffffu, art);
     if (action_.id == 1072 && c_.bones_ && !fx_.empty())  // her sparks fly off the kicking foot, not the target
         if (const auto bone = c_.bones_(c_.hero_type(), action_.slot, "Bip01 L Foot", action_.t * action_.rate, 0, 0)) {
             const Vec3 at = beside_hero(*bone);
@@ -1623,7 +1630,6 @@ void HeroArts::run(double dt, bool world_tick) {
             if (a.next_point >= a.n_points) a.acted = true;
             break;
         case ArtStyle::Sweep: {
-            if (a.id == 1057 && u < 0.3) break;
             start_regen();
             const double angle = std::atan2(a.face_y, a.face_x) + u * 4.0 * kPi;
             sweep(angle, w.c_base + w.c_step * a.level, false);
@@ -2044,6 +2050,7 @@ void HeroArts::tick(double dt, bool world_tick) {
     }
     add_own_comets();
     add_trap_balls();
+    sync_bard_auras();
     for (ArtVisual& v : visuals_) v.height = s_.terrain().stand_height(v.x, v.y, v.floor) + v.lift;
 }
 

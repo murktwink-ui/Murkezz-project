@@ -177,7 +177,7 @@ Ideen, kein Code: Ladereihenfolge mit "oberster gewinnt" und Meldung jedes Konfl
 - Tabellenzeilen für `MOTIONS.PAK`, `sndProfiles.pak`, `Triggers.PAK`, `bin/*.bin`.
 - Startausrüstung in den Heldenvorlagen ändert sich nicht durch `Weapon.csv` (die Vorlage trägt eigene Werte); ein Format für Heldenvorlagen fehlt.
 - Lua-API über die Ereignisse hinaus: Spielzustand lesen und ändern (Held, Kreaturen, Gegenstände), Oberfläche (Hotbar, Lebensbalken über Gegnern), Eingabe und Steuerung. Jede Funktion kommt als `add_function` des Hosts, mit Werten statt Adressen; sie braucht je eine Zeile in der Tabelle unten und einen Test.
-- `kEngineVersion` ist von Hand gepflegt ("0.16"); bei jeder Erweiterung der Mod-Schnittstelle erhöhen. `kLuaApiVersion` ("1") steigt nur, wenn die Lua-Schnittstelle etwas verliert oder ändert.
+- `kEngineVersion` is maintained manually ("0.17") and increases with every mod-interface extension. Since 0.17, the engine may also load an explicitly requested loose HUD atlas directly (currently `MURKEZZ_BARD_ICONS`), without adding an archive entry. `kLuaApiVersion` ("1") increases only when the Lua interface loses or changes something.
 
 ## Integration
 

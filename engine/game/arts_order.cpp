@@ -112,6 +112,7 @@ void HeroArts::walk_to_action(double dt) {
 // ---- Clicks ---------------------------------------------------------------------------------------------------------
 
 void HeroArts::cancel_order() {
+    cancel_bard();
     end_combo();  // a walk the player orders ends the combo (0x542C6A)
     if (action_.id && action_.approaching) {
         s_.game().walk_backwards(false);
@@ -127,6 +128,7 @@ namespace {
 bool holds_the_hero(int id, bool acted) {
     switch (id) {
         case 1003:
+        case 1057:
         case 1017:
         case 1010:
         case 1018:
@@ -156,6 +158,7 @@ bool takes_clicks(int id, ArtStyle style) {
 }  // namespace
 
 bool HeroArts::holds_hero() const {
+    if (chain_active()) return true;
     if (!playing() || action_.style == ArtStyle::Shot) return false;
     return action_.fly >= 0 || holds_the_hero(action_.id, action_.acted);
 }
@@ -164,6 +167,7 @@ bool HeroArts::cut_by_walk() {
     // run() keeps the hero standing, so a gait here is an order given since the last frame.
     if (s_.game().hero().gait == Gait::Stand) return false;
     if (holds_hero()) return false;  // run() stops him again
+    cancel_bard();
     finish();
     end_combo();
     return true;
