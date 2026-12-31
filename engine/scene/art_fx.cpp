@@ -104,6 +104,14 @@ const FxPreset kPresets[size_t(Fx::Count)] = {
     {L::Sparks06, S::Burst, false, 50, 6, 20, 20, 0, 60, 50, 40, 120, 30, 4, 1, -3, -200, 0, 0},
     {L::Glow03, S::Ring, true, 3, 1.0f, 0, 6, 0, 2, 18, 6, -15, 5, 6, 1, -3, -170, 0, 0},
     {L::Glow03, S::Burst, false, 2, 3, 50, 6, 0, 6, 6, 6, -10, 0, 7, 1.5f, -4, -260, 0, 0},
+    // WarSongCast: the cast itself, a small soft glow at the body instead of the heavy burst
+    // WarSongChord: eight notes start circling at the cast
+    {L::Glow01, S::Burst, false, 16, 10, 18, 26, 0, 8, 16, 12, -8, 4, 5, 1.5f, -2, -240, 0, 0},
+    {L::Note, S::Orbit, false, 8, 46, 22, 26, 0, 0, 0, 3, 0, 0, 5.5f, 1, 0, -300, 1.35f, 0},
+    // WarSongFloor: two soft glows a wave on the ring at the aura's edge, hugging the floor
+    // WarSongNotes: one note a wave joins the circle (spin is its angular speed, rad/s)
+    {L::Glow03, S::Ring, true, 2, 0.98f, 2, 3, 0, 0, 3, 2, 0, 0, 8, 2, 1, -255, 0, 0},
+    {L::Note, S::Orbit, false, 1, 52, 24, 22, 0, 0, 0, 2, 0, 0, 6, 1, 0, -220, 1.35f, 0},
 };
 
 const char* const kNames[size_t(Fx::Count)] = {
@@ -113,7 +121,7 @@ const char* const kNames[size_t(Fx::Count)] = {
     "LightZone",  "StirUp",     "ConvertColumn", "StoneSkin",   "FireTrail",    "FireImpact",      "IceTrail",
     "WindTrail",  "FrostZone",  "FireZone",      "PhaseColumn", "WaterAura",    "StoneHold",       "RuneColumn",
     "FearColumn", "CometHead",  "CometTail",     "ChangeFire",  "ChangeSparks", "AuraRise",        "ImpactBurst",
-    "ZoneGlow",   "BoltGlow"};
+    "ZoneGlow",   "BoltGlow",   "WarSongCast",   "WarSongChord", "WarSongFloor", "WarSongNotes"};
 
 constexpr FxPair kNone{};
 
@@ -131,7 +139,8 @@ const ArtFxSpec kSpecs[] = {
      kNone,
      kNone},
     {68, 68, {Fx::AuraRise, Fx::ImpactBlue}, kNone, kNone, {Fx::AuraRise, Fx::ZoneGlow}, kNone},
-    {1057, 1057, {Fx::AuraRise, Fx::ImpactBlue}, kNone, kNone, {Fx::AuraRise, Fx::ZoneGlow}, kNone},
+    {1057,
+     1057, {Fx::WarSongCast, Fx::WarSongChord}, kNone, kNone, {Fx::WarSongFloor, Fx::WarSongNotes}, kNone},
     // ---- Seraphim: Waffenkünste ----
     {1017, 1017, kNone, {Fx::DustRing}, {Fx::HitSera}, kNone, kNone},
     {1003, 1003, kNone, {Fx::DustRing}, {Fx::HitSera}, kNone, kNone},

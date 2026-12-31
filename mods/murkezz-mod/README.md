@@ -20,7 +20,7 @@ The class-2 Bard stand-in now has four separate arts. Rapier Thrust 1055 and Lut
 | Art | Name | Rules |
 |---|---|---|
 | 1003 | Bard Chain Step | First target within 600 units, then the nearest unhit target within `260 + 20 × level`. At most `min(2 + level, 5)` targets, each hit at most once, with 0.22 seconds between teleports. Each hit uses damage factor `1.8 + 0.2 × level`; regeneration is `9 + 6 × level` seconds. |
-| 1057 | Bard War Song | Self-centered attack/movement speed bonus `0.10 + 0.02 × level` for `10 + 2 × level` seconds; regeneration `12 + 4 × level` seconds. The blue aura follows the hero with visual radius `180 + 10 × level`. Recasting is locked while the effect is active. Its effect key is separate from song 68, so the two speed bonuses stack. |
+| 1057 | Bard War Song | Self-centered attack/movement speed bonus `0.10 + 0.02 × level` for `10 + 2 × level` seconds; regeneration `12 + 4 × level` seconds. While it lasts, a quiet glow ring hugs the floor at the aura's edge and glowing notes circle the hero; the cast itself is a small soft glow with a chord of notes and no heavy burst. The aura's visual radius is `180 + 10 × level`. Recasting is locked while the effect is active. Its effect key is separate from song 68, so the two speed bonuses stack. |
 
 Every chain teleport requires the same floor, a clear line, and a walkable landing beside the target. Player cancellation, a dead or invalid target, or the absence of a valid landing ends the chain. Pending teleports and the set of targets already hit are saved; loading an older action record migrates 1003/1057 to the special executor. The cast pose and hero ownership remain held until the delayed chain ends.
 

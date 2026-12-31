@@ -164,8 +164,9 @@ void check_table_entries() {
     check(scene::art_fx_spec(1066) && scene::art_fx_spec(1066)->hit.a == Fx::HitDark, "1066: gelbe Funken (864)");
     check(scene::art_fx_spec(1062) && scene::art_fx_spec(1062)->hit.a == Fx::HitGreen, "1062: grüne Funken (860)");
     const scene::ArtFxSpec* song = scene::art_fx_spec(1057);
-    check(song && song->zone.a == Fx::AuraRise && song->zone.b == Fx::ZoneGlow && !song->hit.any(),
-          "1057 War Song: eigene Aura statt des ersetzen Treffer-Effekts");
+    check(song && song->self.a == Fx::WarSongCast && song->self.b == Fx::WarSongChord &&
+              song->zone.a == Fx::WarSongFloor && song->zone.b == Fx::WarSongNotes && !song->hit.any(),
+          "1057 War Song: leises Gießen, Bodenring und Noten statt des ersetzen Treffer-Effekts");
     check(scene::art_fx_spec(1058) && scene::art_fx_spec(1058)->hit.a == Fx::HitGreenBig,
           "1058 bis 1060 behalten den allgemeinen grünen Treffer");
     const scene::ArtFxSpec* chain = scene::art_fx_spec(game::kBardChainFx);
@@ -232,6 +233,28 @@ SACRED_TEST(art_fx_systems) {
     for (const scene::Particle& q : ring.list()[0].particles) reach = std::max(reach, std::fabs(q.x));
     check(reach > 40 && reach < 110,
           fmt("15: Halbmesser 150 Welteinheiten gibt etwa 80 Modelleinheiten (%.0f)", reach));
+    // War Song 1057: a quiet cast and circling notes; the floor ring follows the aura's radius.
+    scene::Particles song(3);
+    check(fx.apply(song, event(1057, Role::Self, 190, 0xff60a8ffu)) == 2 && song.systems() == 2,
+          "1057: Gießen und Noten am Helden");
+    int notes_at = -1;
+    for (size_t i = 0; i < song.list().size(); ++i)
+        if (song.list()[i].look == scene::ParticleLook::Note) notes_at = int(i);
+    check(notes_at >= 0 && song.list()[size_t(notes_at)].particles.size() == 8, "1057: acht Noten zum Gießen");
+    float moved = 0;
+    if (notes_at >= 0) {
+        const std::vector<scene::Particle> before = song.list()[size_t(notes_at)].particles;
+        song.update(0.25);
+        for (size_t i = 0; i < before.size(); ++i) {
+            const scene::Particle& q = song.list()[size_t(notes_at)].particles[i];
+            check(q.orbit_speed != 0.0f, "1057: die Noten kreisen");
+            moved = std::max(moved, std::fabs(q.x - before[i].x) + std::fabs(q.y - before[i].y));
+        }
+    }
+    check(moved > 1.0f, fmt("1057: die Noten fliegen um den Helden (%.1f Einheiten in 0,25 s)", double(moved)));
+    const scene::FxPreset& floor = scene::fx_preset(Fx::WarSongFloor);
+    check(floor.shape == scene::FxShape::Ring && floor.scale_radius && floor.z0 < 5,
+          "1057: der Bodenring liegt flach am Halbmesser der Aura");
 }
 
 // Bilder: jede Wirkung auf Schwarz gemessen, dazu ein Blatt mit allen auf der Welt (SACRED_TEST_SHOTS).
@@ -307,6 +330,7 @@ SACRED_TEST_DATA(art_fx_draw) {
         {"phasen-1", 1, Role::Self, 60, 0xffb0a0ffu, 0.4, 'b', 150, 40, 0},
         {"wasserform-4", 4, Role::Self, 60, 0xff60b0ffu, 0.4, 'b', 150, 0, 0},
         {"steinhaut-2", 2, Role::Self, 60, 0xffa8c8ffu, 0.4, 'y', 100, 0, 0},
+        {"kriegssong-1057", 1057, Role::Self, 190, 0xff60a8ffu, 0.35, 'b', 40, 0, 0},
     };
     scene::ArtEffects fx;
     constexpr int kCols = 4, kCellW = 240, kCellH = 220;

@@ -71,6 +71,12 @@ enum class Fx : uint8_t {
     ImpactBurst,
     ZoneGlow,
     BoltGlow,
+    // Murkezz Bard War Song (1057): a quiet cast glow, a low ring on the floor at the aura's
+    // edge and music notes circling the hero (own determination, not from the original)
+    WarSongCast,
+    WarSongChord,
+    WarSongFloor,
+    WarSongNotes,
     Count
 };
 
