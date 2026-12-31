@@ -39,7 +39,8 @@ using OutfitSlots = std::array<uint32_t, kOutfitSlots>;
 struct Mounting {
     std::string socket;                   // Steckdose im Teil (nur gehängt)
     std::vector<std::string> host_bones;  // Knochen des Trägers, der erste vorhandene zählt; leer: getragen
-    Mat34 offset;                         // Zusatz im Steckdosenrahmen (hung_world local); Identität: keiner
+    Vec3 model_shift;                     // Zusatz in Modellachsen ab dem Trägerknochen (x vorn, y links, z hoch)
+    float model_turn = 0;                 // Drehung um die Modell-Querachse (y) um den Trägerknochen, Grad
     bool worn() const { return host_bones.empty(); }
 };
 
@@ -75,9 +76,9 @@ OutfitSlots creature_hands(const ItemTable& items, const WeaponTable& weapons, c
 // the one in the left, 14 counts as 12, 0 without one. The night form (class 7) always moves with class 0 (0x5467C9).
 int motion_weapon_class(const WeaponTable& weapons, uint32_t hero_class, const OutfitSlots& slots);
 
-// Weltmatrizen des Teils aus der Pose des Trägers.
+// Weltmatrizen des Teils aus der Pose des Trägers; host_bind = seine Ruhelage (für den Zusatz im Modellrahmen).
 std::vector<Mat34> mounted_world(const Mounting& m, const std::vector<GrnBone>& item_skeleton,
                                  const std::vector<Mat34>& item_bind, const std::vector<GrnBone>& host_skeleton,
-                                 const std::vector<Mat34>& host_world);
+                                 const std::vector<Mat34>& host_world, const std::vector<Mat34>& host_bind);
 
 }  // namespace sacred

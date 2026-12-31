@@ -41,19 +41,23 @@ Mounting mounting_for(int slot, uint32_t type, int category) {
     Mounting m;
     const bool fist = type >= 4067 && type <= 4072;
     if (fist) return m;
-    if (slot == kBack || type == 17685) {
-        // Rücken (17): Flügel; und die Harfe des Murkezz-Mods (Typ 17685), die statt in der linken Hand
-        // am Rücken getragen wird. Platz und Regeln bleiben die der linken Hand, nur das Hängen zählt.
+    const bool lute = type >= 17685 && type <= 17687;  // die drei Bard-Lauten des Murkezz-Mods
+    if (slot == kBack || lute) {
+        // Rücken (17): Flügel; und die Lauten des Murkezz-Mods (17685 bis 17687), die statt in der
+        // linken Hand am Rücken getragen werden. Platz und Regeln bleiben die der linken Hand, nur
+        // das Hängen zählt.
         m.socket = "Bone_spine";
         m.host_bones = {"Bip01 Spine2"};
-        if (type == 17685) {
-            // Die Harfe hängt über ihre Handfassung (Weapon_bone01, Fallback in hung_world): eine
-            // Knochenkette am Rücken (falls Spine2 fehlt) und Versatz — um die Hochachse geklappt und
-            // um 25 nach hinten, sonst läge sie im Rücken statt dahinter (vorn ist +X, game/coords.h).
+        if (lute) {
+            // Die Lauten hängen über ihre Handfassung (Weapon_bone01, Fallback in hung_world) an einer
+            // Knochenkette am Rücken. Der Zusatz steht in Modellachsen (x vorn, y links, z hoch), nicht
+            // in Knochenachsen: 12 hinter den Rücken, 15 hoch — zwischen den Schulterblättern, mittig —
+            // und um die Querachse -100 Grad geklappt, sonst läge die Laute im Torso. Die Basis von
+            // Bip01 Spine2 ist gegen die Modellachsen verdreht (X längs der Wirbelsäule); hung_world
+            // rechnet den Zusatz über die Ruhelage des Trägers um.
             m.host_bones = {"Bip01 Spine2", "Bip01 Spine1", "Bip01 Spine"};
-            m.offset.m[0] = -1;
-            m.offset.m[5] = -1;
-            m.offset.m[3] = -25;
+            m.model_shift = {-12, 0, 15};
+            m.model_turn = -100;
         }
     } else if (slot == kRightHand) {
         m.socket = "Bone_weapon_01";
@@ -119,17 +123,17 @@ int motion_weapon_class(const WeaponTable& weapons, uint32_t hero_class, const O
 
 std::vector<Mat34> mounted_world(const Mounting& m, const std::vector<GrnBone>& item_skeleton,
                                  const std::vector<Mat34>& item_bind, const std::vector<GrnBone>& host_skeleton,
-                                 const std::vector<Mat34>& host_world) {
+                                 const std::vector<Mat34>& host_world, const std::vector<Mat34>& host_bind) {
     if (m.worn()) return worn_world(item_skeleton, host_skeleton, host_world);
     for (const std::string& bone : m.host_bones) {
-        std::vector<Mat34> w =
-            hung_world(item_skeleton, item_bind, m.socket, host_skeleton, host_world, bone, m.offset);
+        std::vector<Mat34> w = hung_world(item_skeleton, item_bind, m.socket, host_skeleton, host_world, bone,
+                                          &host_bind, m.model_shift, m.model_turn);
         if (!w.empty()) return w;
     }
     // Kein Knochen dieses Namens: Granny liefert dann den Index 0, das Teil hängt an der Wurzel.
     if (host_skeleton.empty()) return {};
     return hung_world(item_skeleton, item_bind, m.socket, host_skeleton, host_world, host_skeleton[0].name,
-                      m.offset);
+                      &host_bind, m.model_shift, m.model_turn);
 }
 
 }  // namespace sacred
