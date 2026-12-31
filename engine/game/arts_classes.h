@@ -25,6 +25,8 @@ struct ArtMotion {
 };
 
 // Je Klasse: gehört die Kunst ihr, füllt m und liefert true. weapon_class ist die Waffenklasse der Hand.
+// The Murkezz Bard stand-in uses class 2 but has its own file and dispatch, separate from the original Gladiator arts.
+bool bard_motion(int id, int weapon_class, ArtMotion& m);
 bool gladiator_motion(int id, int weapon_class, ArtMotion& m);
 bool mage_motion(int id, int weapon_class, ArtMotion& m);
 bool dark_elf_motion(int id, int weapon_class, ArtMotion& m);

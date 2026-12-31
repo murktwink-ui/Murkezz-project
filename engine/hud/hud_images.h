@@ -23,6 +23,8 @@ class Ui;
 
 namespace sacred::hud {
 
+class HudImages;
+
 struct HudPiece {
     int index;
     const char* atlas;  // Name in texture.pak
@@ -35,6 +37,9 @@ struct HudPiece {
 const HudPiece* hud_piece(int index);
 // Alle Einträge (Tests, Laden).
 const HudPiece* hud_pieces(size_t* count);
+// Resolve the optional Murkezz atlas for the six original Bard icon pieces. Every piece drawing route uses this, so
+// pages, combos, the held cursor and cooldown crops cannot select different icons.
+int piece_for_draw(const HudImages& img, int index);
 
 // Drei Bilder einer Kampfkunst oder eines Zaubers (Satz +0x30 grau, +0x34 blass, +0x38 kräftig; OpenSacred
 // docs/re/arts.md, Tabellen der Exe 0x952A38 Zauber, 0x94FDB0 Waffenkünste, die Bildnummern selbst gelesen) für
@@ -78,6 +83,8 @@ public:
     static constexpr const char* kDayNightDisc = "GUI_DAYNIGHTDISC.TGA";
     static constexpr const char* kDayNightAlpha = "GUI_DAYNIGHTALPHA.TGA";
     static constexpr const char* kMouseMain = "MOUSE_MAIN.TGA";
+    // Optional mod-only 256 x 256 atlas for the two Murkezz replacement arts. Original pieces remain the fallback.
+    static constexpr const char* kBardAtlas = "MURKEZZ_BARD_ICONS.TGA";
 
 private:
     std::map<std::string, TextureId> atlases_;  // Name in Großbuchstaben

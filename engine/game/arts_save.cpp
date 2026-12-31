@@ -265,11 +265,16 @@ void HeroArts::save(SaveWriter& w) const {
         io(id);
         ArtsSave::art_state(io, *c_.fight(id));
     });
+    // Appended for the Murkezz chain: targets already struck stay excluded after loading a delayed teleport.
+    list(io, bard_chain_hit_, [&](auto& id) { io(id); });
 }
 
 void HeroArts::load(SaveReader& r) {
     In io{r};
     ArtsSave::walk(io, *this);
+    // Saves from before the Murkezz replacements carry the generic Jump/Sweep style. Their delayed Bard state uses
+    // the new executor after loading; creature arts have a separate save path and are not touched here.
+    if (action_.id == 1003 || action_.id == 1057) action_.style = ArtStyle::Special;
     flying_.block = hero().block();
     ArtsSave::thrown(io, *this);
     ArtsSave::spells(io, c_.spells());
@@ -307,6 +312,10 @@ void HeroArts::load(SaveReader& r) {
             ArtsSave::art_state(io, f ? *f : gone);
         }
     }
+    if (r.remaining() != 0)
+        list(io, bard_chain_hit_, [&](auto& id) { io(id); });
+    else
+        bard_chain_hit_.clear();
     apply_boost();  // what the effects lay on the hero, and the flight
 }
 

@@ -76,6 +76,16 @@ int spell_value(const SpellRecord& s, int j, int level);
 // Schadensfaktor einer Waffenkunst (0x4D1EB0, Regelfall) und Angriff im Schlag: A (1,3 + 0,125 L).
 float weapon_art_damage_factor(const WeaponArtRecord& a, int level);
 float weapon_art_attack_factor(int level);
+// Murkezz Bard prototype tuning, shared by the executor and the tooltip. These are new mod rules, not original
+// Sacred formulas. The chain values count the first target and measure the distance between consecutive targets.
+int bard_chain_targets(int level);
+float bard_chain_range(int level);
+float bard_chain_first_range();
+float bard_chain_damage(const WeaponArtRecord& a, int level);
+// 1057 stores its speed share in factor_*, its duration in b_* and its radius in c_*.
+float bard_song_speed(const WeaponArtRecord& a, int level);
+float bard_song_duration(const WeaponArtRecord& a, int level);
+float bard_song_radius(const WeaponArtRecord& a, int level);
 // Anzeige "Schaden x %": floor(100 x - 100 + 0,5) zur Null hin.
 int art_percent(float factor);
 

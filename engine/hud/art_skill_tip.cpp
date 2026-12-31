@@ -61,14 +61,35 @@ std::string joined(const std::vector<std::string>& parts) {
     return out;
 }
 
-// Parameters of a weapon art: level, the time to be ready on that level, and the damage factor as a percentage
-// (rules::art_percent, the "Schaden x %" of the original).
+// Parameters of a weapon art: level and regeneration, then its damage. The two Murkezz replacements show their own
+// mechanics instead of claiming that a teleport chain or a speed aura is one ordinary weapon strike.
 std::vector<std::string> weapon_art_params(const TextTable& texts, const rules::WeaponArtRecord& a, int level) {
     const int l = std::max(1, level);
-    const int percent = rules::art_percent(rules::weapon_art_damage_factor(a, l));
-    return {param(text_of(texts, kLevelText), std::to_string(l)),
-            param(text_of(texts, kRegenerationText), seconds(texts, rules::weapon_art_regeneration(a, l))),
-            param(text_of(texts, kDamageText), "+" + std::to_string(percent) + "%")};
+    std::vector<std::string> parts = {param(text_of(texts, kLevelText), std::to_string(l)),
+                                      param(text_of(texts, kRegenerationText),
+                                            seconds(texts, rules::weapon_art_regeneration(a, l)))};
+    auto word = [&](const char* key, const char* fallback) {
+        const std::string out = texts.text_by_name(key);
+        return out.empty() ? std::string(fallback) : out;
+    };
+    if (a.id == 1003) {
+        const int damage = rules::art_percent(rules::bard_chain_damage(a, l));
+        parts.push_back(param(word("UI_ART_TARGETS", "Targets"), std::to_string(rules::bard_chain_targets(l))));
+        parts.push_back(param(word("UI_ART_RANGE", "Range"),
+                              std::to_string(int(std::lround(rules::bard_chain_range(l))))));
+        parts.push_back(param(text_of(texts, kDamageText), "+" + std::to_string(damage) + "%"));
+    } else if (a.id == 1057) {
+        const int speed = rules::art_percent(1.0f + rules::bard_song_speed(a, l));
+        parts.push_back(param(word("UI_ART_DURATION", "Duration"),
+                              seconds(texts, rules::bard_song_duration(a, l))));
+        parts.push_back(param(word("UI_ART_SPEED", "Speed"), "+" + std::to_string(speed) + "%"));
+        parts.push_back(param(word("UI_ART_RADIUS", "Radius"),
+                              std::to_string(int(std::lround(rules::bard_song_radius(a, l))))));
+    } else {
+        const int percent = rules::art_percent(rules::weapon_art_damage_factor(a, l));
+        parts.push_back(param(text_of(texts, kDamageText), "+" + std::to_string(percent) + "%"));
+    }
+    return parts;
 }
 
 // Parameters of a spell: level, the time to be ready, and the duration its first value holds (0: a spell without one,

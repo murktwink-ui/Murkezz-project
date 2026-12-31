@@ -163,6 +163,17 @@ void check_table_entries() {
     check(scene::art_fx_spec(1074) && scene::art_fx_spec(1074)->hit.a == Fx::HitVamp, "1074: rote Funken (862)");
     check(scene::art_fx_spec(1066) && scene::art_fx_spec(1066)->hit.a == Fx::HitDark, "1066: gelbe Funken (864)");
     check(scene::art_fx_spec(1062) && scene::art_fx_spec(1062)->hit.a == Fx::HitGreen, "1062: grüne Funken (860)");
+    const scene::ArtFxSpec* song = scene::art_fx_spec(1057);
+    check(song && song->zone.a == Fx::AuraRise && song->zone.b == Fx::ZoneGlow && !song->hit.any(),
+          "1057 War Song: eigene Aura statt des ersetzen Treffer-Effekts");
+    check(scene::art_fx_spec(1058) && scene::art_fx_spec(1058)->hit.a == Fx::HitGreenBig,
+          "1058 bis 1060 behalten den allgemeinen grünen Treffer");
+    const scene::ArtFxSpec* chain = scene::art_fx_spec(game::kBardChainFx);
+    check(chain && chain->self.a == Fx::LightningFlash && chain->there.a == Fx::LightningColumn &&
+              chain->there.b == Fx::ImpactBlue,
+          "Bard-Kette: eigener blauer Start-, Lande- und Treffer-Effekt");
+    check(scene::art_draws_fx(1057, game::ArtVisual::Kind::Aura),
+          "die War-Song-Aura unterdrückt die allgemeine Flächenanzeige");
     check(scene::art_fx_spec(0) == nullptr && scene::art_fx_spec(999) == nullptr && scene::art_fx_spec(5000) == nullptr,
           "Kunst 0, 999 und 5000 haben keine Wirkung");
     for (const int id : kSeraphimArts) {
@@ -191,7 +202,7 @@ SACRED_TEST(art_fx_systems) {
     struct {
         int art;
         size_t count;
-    } hits[] = {{1071, 151}, {1057, 600}, {1062, 152}, {1074, 250}, {1066, 153}};
+    } hits[] = {{1071, 151}, {1058, 600}, {1062, 152}, {1074, 250}, {1066, 153}};
     for (const auto& h : hits) {
         scene::Particles p(3);
         check(fx.apply(p, event(h.art, Role::Hit, 0, 0xffffffffu)) == 1 && p.alive() == h.count && p.systems() == 1,
@@ -203,8 +214,9 @@ SACRED_TEST(art_fx_systems) {
     scene::Particles none(3);
     check(fx.apply(none, event(0, Role::There, 40, 0xffffffffu)) == 0 &&
               fx.apply(none, event(1071, Role::Self, 0, 0)) == 0 &&
-              fx.apply(none, event(1071, Role::There, 0, 0)) == 0 && none.systems() == 0,
-          "Kunst 0 und leere Rollen machen kein System");
+              fx.apply(none, event(1071, Role::There, 0, 0)) == 0 &&
+              fx.apply(none, event(1057, Role::Hit, 0, 0xffffffffu)) == 0 && none.systems() == 0,
+          "Kunst 0, leere Rollen und die reine War-Song-Aura machen kein Treffer-System");
     scene::Particles bolt(3);
     check(fx.apply(bolt, event(13, Role::There, 45, 0xffbfd8ffu)) == 2 && bolt.systems() == 2, "13: Säule und Blitz");
     float top = 0;

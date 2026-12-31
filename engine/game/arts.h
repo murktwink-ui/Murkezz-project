@@ -86,7 +86,8 @@ bool set_combo(HeroCharacter& hero, int index, const std::array<ComboStep, 4>& s
 
 // Was die Darstellung von Effekten zeichnet, einfach gehalten.
 struct ArtVisual {
-    enum class Kind : uint8_t { Ring, Bolt, Burst };
+    // Aura is a single persistent, effect-driven visual. Ring and Bolt retain their original meanings.
+    enum class Kind : uint8_t { Ring, Bolt, Burst, Aura };
     Kind kind = Kind::Burst;
     double x = 0, y = 0;  // Welteinheiten
     int floor = 0;
@@ -100,6 +101,10 @@ struct ArtVisual {
 
 // Ein Ereignis für die Darstellung der Wirkungen (scene/art_fx.h, docs/module-game.md "Wirkungen der Künste"): was an
 // einem Ort geschieht, einmal. Daueranzeigen (Flächen, Geschosse) stehen in visuals().
+// Presentation-only FX id for the Murkezz teleport chain. It deliberately does not reuse hero/creature art 1003,
+// whose original FX and dryad leap remain separate.
+constexpr uint16_t kBardChainFx = 60010;
+
 struct ArtFx {
     enum class Role : uint8_t {
         Self,   // die Kunst wirkt auf den Helden (Zauber auf sich, Beginn der Waffenkünste)
@@ -205,7 +210,7 @@ public:
     // reset() before it; throws on data that does not parse.
     void save(SaveWriter& w) const;
     void load(SaveReader& r);
-    bool busy() const { return action_.id != 0; }
+    bool busy() const { return action_.id != 0 || chain_active(); }
     bool playing() const { return action_.id != 0 && !action_.approaching; }
     uint16_t current() const { return action_.id; }
     // The playing art holds the hero: a walk ordered now is lost (+0x200 bit 0x10).
@@ -390,7 +395,8 @@ private:
         double at = 0;
         // 1 Held versetzen, 2 Seele heilt (goal: the corpse), 3 Falle landet (type, goal: x and y of the throw),
         // 4 Zwerg, 5 Kreatur rufen, 6 the next leap of the chain lightning (goal: the creature just struck, type:
-        // strikes left), 7 a late sound (arg)
+        // strikes left), 7 a late sound (arg), 8 the Daemon's fire line, 9 a Murkezz Bard chain teleport
+        // (goal: the unique target, type: zero for the first target, arg: the art level)
         int kind = 0;
         double x = 0, y = 0;
         int floor = 0;
@@ -497,7 +503,9 @@ private:
     std::vector<uint32_t> foes_within(double x, double y, double radius, FoeReach reach) const;
     // Sure: the hero's ordinary strike with no art in it, landing without the roll of a hit (the flyer's blows).
     enum class StrikeRoll : uint8_t { Rolled, Sure };
-    bool strike(uint32_t id, float factor, StrikeRoll roll = StrikeRoll::Rolled);
+    // art and level are normally taken from action_. A delayed chain hit passes its own context so it cannot
+    // accidentally use a newer action or level after the cast has finished.
+    bool strike(uint32_t id, float factor, StrikeRoll roll = StrikeRoll::Rolled, uint16_t art = 0, int level = 0);
     void bowl_over(uint32_t flyer, double heading_x, double heading_y);
     void sure_strike(uint32_t id, const float (&damage)[4]);
     void spell_damage(int spell, int level, float (&damage)[4]) const;
@@ -618,6 +626,14 @@ private:
     void tick_dark_elf();
     void land_trap(int id, int level, double x, double y, int floor);
     bool run_gladiator(double u, bool end);
+    // Murkezz Bard replacements (1003 and 1057) and the persistent visuals of 68 and 1057 (arts_bard.cpp).
+    bool run_bard(double u, bool end);
+    ArtOrder may_make_bard(uint16_t id, const Creature* t) const;
+    void tick_bard();
+    void sync_bard_auras();
+    void cancel_bard();
+    bool chain_active() const;
+    void chain_teleport(const Later& leap);
     bool cast_mage();
     ArtOrder may_make_mage(uint16_t id, const Creature* t) const;
     void tick_mage(double dt);
@@ -654,6 +670,7 @@ private:
     std::vector<Area> areas_;
     std::vector<Bolt> bolts_;
     std::vector<Later> later_;
+    std::vector<uint32_t> bard_chain_hit_;  // unique targets already struck by the running Murkezz chain
     std::vector<Summon> summons_;
     std::map<uint32_t, Weak> weak_;
     std::vector<Dot> dots_;

@@ -29,8 +29,9 @@
 namespace sacred {
 
 // Engine-Stand für "min_engine" in mod.ini: Nummer des Meilensteins, mit dem die Mod-Schnittstelle zuletzt
-// gewachsen ist (eigene Festlegung, docs/module-mods.md). 0.16: Lua-Skripte der Mods (mods/mod_scripts.h).
-constexpr const char* kEngineVersion = "0.16";
+// gewachsen ist (eigene Festlegung, docs/module-mods.md). 0.16: Lua-Skripte; 0.17: ausdrücklich angeforderte
+// lose HUD-Atlanten (hud/hud_images.h), zusätzlich zu Ersatzbildern für vorhandene Archiveinträge.
+constexpr const char* kEngineVersion = "0.17";
 // Version der Lua-Schnittstelle für "api" in mod.ini (docs/module-mods.md "Lua-API"). Ein Mod mit neuerer api
 // nimmt nicht teil; die Zahl wächst nur, wenn die Schnittstelle etwas verliert oder ändert, nicht bei Neuem.
 constexpr const char* kLuaApiVersion = "1";
