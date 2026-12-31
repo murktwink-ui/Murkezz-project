@@ -39,8 +39,8 @@ using OutfitSlots = std::array<uint32_t, kOutfitSlots>;
 struct Mounting {
     std::string socket;                   // Steckdose im Teil (nur gehängt)
     std::vector<std::string> host_bones;  // Knochen des Trägers, der erste vorhandene zählt; leer: getragen
-    Vec3 model_shift;                     // Zusatz in Modellachsen ab dem Trägerknochen (x vorn, y links, z hoch)
-    float model_turn = 0;                 // Drehung um die Modell-Querachse (y) um den Trägerknochen, Grad
+    Vec3 model_shift;                     // Offset in model axes from the host bone (x forward, y left, z up)
+    Vec3 model_turn;                      // Euler angles in degrees, applied around X, then Y, then Z
     bool worn() const { return host_bones.empty(); }
 };
 

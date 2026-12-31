@@ -25,20 +25,14 @@ Mat34 translation_of(Vec3 t) {
     return r;
 }
 
-// Drehung um die Querachse y (links) der Modellachsen, Grad: x' = c*x + s*z, z' = -s*x + c*z.
-Mat34 turn_y(float degrees) {
-    const float a = degrees * 3.14159265f / 180.f;
-    const float c = std::cos(a), s = std::sin(a);
-    Mat34 r;
-    r.m[0] = c;
-    r.m[2] = s;
-    r.m[8] = -s;
-    r.m[10] = c;
-    return r;
+// Euler angles in degrees, applied around X, then Y, then Z in the model frame.
+Mat34 model_rotation(Vec3 degrees) {
+    const float to_radians = 3.14159265f / 180.f;
+    return rotation_xyz({degrees.x * to_radians, degrees.y * to_radians, degrees.z * to_radians});
 }
 
-bool placed_at(const Vec3& shift, float turn) {
-    return shift.x != 0 || shift.y != 0 || shift.z != 0 || turn != 0;
+bool placed_at(const Vec3& shift, const Vec3& turn) {
+    return shift.x != 0 || shift.y != 0 || shift.z != 0 || turn.x != 0 || turn.y != 0 || turn.z != 0;
 }
 
 // Jede Platzierung mit Modell-Versatz einmal ins Log (Steckdose auf Trägerknochen, dessen Ruhelage-Basis
@@ -94,7 +88,7 @@ std::vector<Mat34> worn_world(const std::vector<GrnBone>& item_skeleton, const s
 std::vector<Mat34> hung_world(const std::vector<GrnBone>& item_skeleton, const std::vector<Mat34>& item_bind,
                               const std::string& socket, const std::vector<GrnBone>& host_skeleton,
                               const std::vector<Mat34>& host_world, const std::string& host_bone,
-                              const std::vector<Mat34>* host_bind, Vec3 model_shift, float model_turn) {
+                              const std::vector<Mat34>* host_bind, Vec3 model_shift, Vec3 model_turn) {
     const int hb = find_bone(host_skeleton, host_bone);
     if (hb < 0 || size_t(hb) >= host_world.size()) return {};
     int sb = socket.empty() ? -1 : find_bone(item_skeleton, socket);
@@ -106,17 +100,16 @@ std::vector<Mat34> hung_world(const std::vector<GrnBone>& item_skeleton, const s
     const Mat34 host_now = strip_scale(host_world[size_t(hb)]);
     Mat34 attach = host_now * inverse(socket_bind);
     if (host_bind && size_t(hb) < host_bind->size() && placed_at(model_shift, model_turn)) {
-        // Der Zusatz steht in Modellachsen (x vorn, y links, z hoch); die Basis des Trägerknochens ist
-        // dagegen verdreht. Darum Versatz und Zielorientierung mit der Gegenrotation der Ruhelage des
-        // Knochens in seinen Rahmen übersetzen: Dort sitzt die Steckdose in der Ruhelage am
-        // Knochenursprung plus model_shift — Vorzeichen von x (vorn/zurück) und y (links/rechts) wie im
-        // Modell, nicht wie in den Knochenachsen.
+        // The extra transform is expressed in model axes (x forward, y left, z up), while the host bone's
+        // basis is twisted. Convert both the offset and the target orientation through the inverse bind
+        // rotation so the socket sits at the bone origin plus model_shift with the requested model-space
+        // orientation, regardless of the bone's local axes.
         const Mat34 host_rest = strip_scale((*host_bind)[size_t(hb)]);
         Mat34 rest_rot = host_rest;
         rest_rot.m[3] = rest_rot.m[7] = rest_rot.m[11] = 0;
         const Mat34 inv_rest = inverse(rest_rot);
         const Vec3 local_shift = inv_rest.transform_vector(model_shift);
-        const Mat34 local_turn = inv_rest * turn_y(model_turn) * rest_rot;
+        const Mat34 local_turn = inv_rest * model_rotation(model_turn) * rest_rot;
         attach = host_now * translation_of(local_shift) * local_turn * inverse(socket_bind);
         const Vec3 socket_at = attach.transform_point(
             Vec3{item_bind[size_t(sb)].m[3], item_bind[size_t(sb)].m[7], item_bind[size_t(sb)].m[11]});
