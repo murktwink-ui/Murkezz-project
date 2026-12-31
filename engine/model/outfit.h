@@ -39,6 +39,7 @@ using OutfitSlots = std::array<uint32_t, kOutfitSlots>;
 struct Mounting {
     std::string socket;                   // Steckdose im Teil (nur gehängt)
     std::vector<std::string> host_bones;  // Knochen des Trägers, der erste vorhandene zählt; leer: getragen
+    Mat34 offset;                         // Zusatz im Steckdosenrahmen (hung_world local); Identität: keiner
     bool worn() const { return host_bones.empty(); }
 };
 

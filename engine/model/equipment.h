@@ -32,10 +32,12 @@ std::vector<Mat34> worn_world(const std::vector<GrnBone>& item_skeleton, const s
                               const std::vector<Mat34>& host_world);
 
 // Gehängtes Teil: socket = Name der Steckdose im Teil ("" oder fehlend: Wurzel), host_bone = Knochen des Trägers.
-// item_bind = Ruhelage-Weltmatrizen des Teils. Gibt die Weltmatrizen des Teils zurück; leer, wenn der Träger den
-// Knochen nicht hat.
+// item_bind = Ruhelage-Weltmatrizen des Teils. local (Vorgabe Identität) sitzt zwischen Steckdose und Teil: ein
+// Zusatz im Steckdosenrahmen, z. B. um ein Handteil am Rücken zu klappen und nach hinten zu versetzen.
+// Gibt die Weltmatrizen des Teils zurück; leer, wenn der Träger den Knochen nicht hat.
 std::vector<Mat34> hung_world(const std::vector<GrnBone>& item_skeleton, const std::vector<Mat34>& item_bind,
                               const std::string& socket, const std::vector<GrnBone>& host_skeleton,
-                              const std::vector<Mat34>& host_world, const std::string& host_bone);
+                              const std::vector<Mat34>& host_world, const std::string& host_bone,
+                              const Mat34& local = Mat34{});
 
 }  // namespace sacred
