@@ -31,17 +31,17 @@ Mat34 strip_scale(const Mat34& m);
 std::vector<Mat34> worn_world(const std::vector<GrnBone>& item_skeleton, const std::vector<GrnBone>& host_skeleton,
                               const std::vector<Mat34>& host_world);
 
-// Gehängtes Teil: socket = Name der Steckdose im Teil ("" oder fehlend: Wurzel), host_bone = Knochen des Trägers.
-// item_bind = Ruhelage-Weltmatrizen des Teils. Mit host_bind (Ruhelage des Trägers; nullptr = keine) kommen
-// model_shift/model_turn dazu: ein Zusatz in den Modellachsen des Trägers (x vorn, y links, z hoch; turn =
-// Drehung um die Querachse y in Grad) um den Ursprung des Trägerknochens. Er wird über die Ruhelage in den
-// Knochenrahmen umgerechnet — die Basis der Biped-Knochen ist gegen die Modellachsen verdreht (z. B. X längs
-// der Wirbelsäule), ein Versatz in Knochenachsen träfe sonst eine andere Modellrichtung.
-// Gibt die Weltmatrizen des Teils zurück; leer, wenn der Träger den Knochen nicht hat.
+// Hung part: socket is the part's socket name ("" or missing means the root), host_bone is the host bone.
+// item_bind contains the part's bind-pose world matrices. With host_bind (the host's bind pose, or nullptr for
+// none), model_shift/model_turn add a transform in the host's model axes (x forward, y left, z up) around the
+// host bone origin. model_turn contains Euler angles in degrees, applied around X, then Y, then Z. The transform
+// is converted through the bind pose into the bone frame because Biped bone bases are twisted against the model
+// axes (for example X along the spine); a shift in bone axes would point in another direction.
+// Returns the part's world matrices, or an empty vector if the host does not have the bone.
 std::vector<Mat34> hung_world(const std::vector<GrnBone>& item_skeleton, const std::vector<Mat34>& item_bind,
                               const std::string& socket, const std::vector<GrnBone>& host_skeleton,
                               const std::vector<Mat34>& host_world, const std::string& host_bone,
                               const std::vector<Mat34>* host_bind = nullptr, Vec3 model_shift = {},
-                              float model_turn = 0);
+                              Vec3 model_turn = {});
 
 }  // namespace sacred

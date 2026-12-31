@@ -633,13 +633,14 @@ Level: 1  Regeneration: 9s  Damage: +125%
   `model_equipment_math` проверяет итоговую матрицу в осях модели на фикстуре
   с перевёрнутой Biped-базой. Четвёртая итерация (арфа поднялась к плечам, но ушла
   вбок и висела в воздухе ребром за плечом): поворот −100° вокруг поперечной оси
-  клал корпус горизонтально назад, а не плоско на спину. Теперь сдвиг — строго по
-  центру спины: 10 назад от линии позвоночника (вплотную, без зазора), 10 вверх
-  (середина лопаток), боковой сдвиг 0; поворот 180° вокруг поперечной оси — плоская
-  сторона арфы смотрит назад (−X), корпус висит вниз вдоль спины. При креплении
-  движок один раз пишет в лог строку `hung_world: <socket> on <bone>: ...` с началом
-  кости, её bind-базисом и итоговой позицией сокета (x, y, z) в осях модели — по ней
-  числа докручиваются за один шаг. Если модель лютни не найдена в паках, движок пишет
+  клал корпус горизонтально назад, а не плоско на спину. The current lute placement
+  uses model shift (-10, -4, +10): 10 behind the spine line, 4 to the right, and
+  10 up between the shoulder blades. `model_turn` is a three-axis Euler vector in
+  degrees (X, then Y, then Z), set to (30, 180, 180), retaining the previous Y
+  flip and adding the requested diagonal X roll and Z turn. The view from behind
+  still needs an in-game visual check. At mount time the engine logs the host bind
+  origin, basis, and final socket position so the values can be tuned.
+  Если модель лютни не найдена в паках, движок пишет
   это в лог (`ActorModels: Modell ... nicht gefunden`).
 - Анимации вида 12 — арбалетные; атака идёт правой рукой (рапирой вида 1),
   поэтому для пары «рапира + лютня» это почти не видно.
