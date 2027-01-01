@@ -86,6 +86,11 @@ float bard_chain_damage(const WeaponArtRecord& a, int level);
 float bard_song_speed(const WeaponArtRecord& a, int level);
 float bard_song_duration(const WeaponArtRecord& a, int level);
 float bard_song_radius(const WeaponArtRecord& a, int level);
+// Murkezz Horizon Slice (1017, the Seraphim's former Combat Jump): does the point dx, dy from the hero, who faces the
+// unit vector fx, fy, lie on the swept line? length is the reach in front of him and half_width the distance allowed
+// off the axis. The reach comes from the record's negative distance, the rest is a new mod rule.
+bool on_horizon_line(double dx, double dy, double fx, double fy, double length, double half_width);
+double horizon_length(const WeaponArtRecord& a);
 // Anzeige "Schaden x %": floor(100 x - 100 + 0,5) zur Null hin.
 int art_percent(float factor);
 

@@ -93,6 +93,20 @@ float bard_song_radius(const WeaponArtRecord& a, int level) {
     return std::max(0.0f, float(a.c_base + a.c_step * std::max(1, level)));
 }
 
+double horizon_length(const WeaponArtRecord& a) {
+    // The record gives the jump's reach as a negative distance (-330), the slice keeps it as its own reach.
+    return std::fabs(double(a.distance));
+}
+
+bool on_horizon_line(double dx, double dy, double fx, double fy, double length, double half_width) {
+    // Ahead of the hero and no farther than the reach. The corner of that rectangle is length + half_width away at
+    // most, so a point beyond it can be dropped before the axis is computed.
+    const double ahead = dx * fx + dy * fy;
+    if (ahead <= 0.0 || ahead > length) return false;
+    if (std::sqrt(dx * dx + dy * dy) > length + half_width) return false;
+    return std::fabs(dx * fy - dy * fx) <= half_width;
+}
+
 int art_percent(float factor) {
     // NOLINTNEXTLINE(bugprone-incorrect-roundings): wie die Exe: 0,5 addieren und abschneiden
     return static_cast<int>(100.0 * double(factor) - 100.0 + 0.5);

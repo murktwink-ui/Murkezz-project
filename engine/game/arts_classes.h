@@ -26,6 +26,8 @@ struct ArtMotion {
 
 // Je Klasse: gehört die Kunst ihr, füllt m und liefert true. weapon_class ist die Waffenklasse der Hand.
 // The Murkezz Bard stand-in uses class 2 but has its own file and dispatch, separate from the original Gladiator arts.
+// The Seraphim's replacement of 1017 lives in arts_seraphim.cpp; the original classes keep their executors.
+bool seraphim_motion(int id, int weapon_class, ArtMotion& m);
 bool bard_motion(int id, int weapon_class, ArtMotion& m);
 bool gladiator_motion(int id, int weapon_class, ArtMotion& m);
 bool mage_motion(int id, int weapon_class, ArtMotion& m);
