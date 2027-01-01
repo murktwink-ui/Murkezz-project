@@ -13,7 +13,7 @@ Vorlage: re-playbook/templates/tools/anvil_bump.py (HANDBUCH.md Abschnitt 27). N
   anvil_bump.py --to latest            neuesten Tag eintragen, dann Bau und Tests
   anvil_bump.py --to v0.2.0            diesen Tag eintragen (muss in anvil vorhanden sein)
   anvil_bump.py --to latest --dry-run  nur zeigen, was geändert würde
-  anvil_bump.py --to latest --cmd "pwsh -File tools/check.ps1 -Only test"   eigener Prüfbefehl
+  anvil_bump.py --to latest --cmd "uv run --no-project python -I tools/check.py --only asan"   eigener Prüfbefehl
 
 Ohne --cmd läuft cmake im Ordner build/anvil-bump (configure, build, ctest). Schlägt der Befehl fehl, wird der alte Tag
 wieder eingetragen und der Exitcode ist 1: ein Spiel läuft nie mit einem Tag, der seine Tests bricht.
@@ -23,6 +23,7 @@ Lokal live gegen einen Checkout, ohne Tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<pfad
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shlex
 import subprocess
@@ -95,9 +96,10 @@ def default_commands() -> list[list[str]]:
 
 
 def run_checks(root: Path, cmd: str | None) -> bool:
-    commands = [shlex.split(cmd)] if cmd else default_commands()
+    # On Windows CreateProcess splits the line itself; shlex would swallow the \ in paths.
+    commands = [(cmd if os.name == "nt" else shlex.split(cmd))] if cmd else default_commands()
     for c in commands:
-        print("$", " ".join(c), flush=True)
+        print("$", c if isinstance(c, str) else " ".join(c), flush=True)
         if subprocess.run(c, cwd=root).returncode != 0:
             return False
     return True

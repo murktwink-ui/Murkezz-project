@@ -6,24 +6,22 @@ Ordner `engine/audio/`, Test `tests/test_audio.cpp`, Prüfansicht `app/preview_a
 
 | Datei | Inhalt |
 |---|---|
-| `sound_pak.h/.cpp` | `SoundPak`: `PAK/sound.pak` über `PakFile`, Art je Kennung (`SoundKind::Wave`, `Mp3`, `Empty`), Rohdaten, `decode(id)` |
 | `wave.h/.cpp` | `WaveFile::parse` (RIFF/WAVE, unbekannte Blöcke übersprungen), `decode_wave` (PCM 8/16 Bit, IMA-ADPCM, eigene Umsetzung), `decode_ima_block`, `SoundClip` (16 Bit verschränkt), `encode_wav` |
 | `mp3.h/.cpp` | `parse_mp3_header`, `find_first_mp3_frame` (überspringt Nullbytes und Reste), `count_mp3_frames`, `acm_mp3_available`, `Mp3Decoder` (ACM, Push-Betrieb), `decode_mp3` (ganzer Eintrag) |
 | `stream.h/.cpp` | `PcmStream` (Schnittstelle für gestreamte Quellen), `Mp3FileStream` (Datei in 32-KB-Stücken lesen, über ACM dekodieren, zurückspulbar) |
 | `mixer.h/.cpp` | `Mixer`: Software-Mischer, 32 Stimmen, 16 Bit Stereo 44.100 Hz, Lautstärke, Panorama, Schleife, lineares Umrechnen der Abtastrate, Ströme; `miles_gains` (Pegelkurve von Miles). Kennt kein Gerät, fadensicher |
 | `audio_device.h/.cpp` | `AudioDevice`: DirectSound 8, Ringpuffer 500 ms, eigener Faden füllt alle 10 ms rund 100 ms voraus; ohne Soundkarte still weiter |
-| `sound_profiles.h/.cpp` | `SoundProfiles`: `PAK/sndProfiles.pak`, je Profil 8 Gruppen x 8 Plätze; `pick(group, rand)` wie das Original; Gruppennamen je Profilart |
-| `music_table.h/.cpp` | Musik-Kennung (6500 bis 6717) nach Dateiname unter `mp3/` und zurück, 171 Einträge |
-| `sound_bank.h/.cpp` | `SoundBank`: Zwischenspeicher dekodierter Töne nach Kennung, Profile, Musik öffnen über das Vfs (Mods können `sound.pak`, `sndProfiles.pak` und `mp3/*.mp3` ersetzen) |
-| `lock.h`, `com_ptr.h` | `CriticalSection`/`ScopedLock` (XP-tauglich), besitzender `ComPtr` für DirectSound |
+| anvil `re/lock.h`, `re/com_ptr.h` | `re::Lock`/`re::LockGuard` (XP-tauglich), besitzender `re::ComPtr` |
 
-Abhängigkeiten: `audio` → `assets` (`PakFile`, `Vfs`) → `core`. `audio` kennt weder Welt noch Spiellogik.
+Die Leser der Spieldaten zum Ton (`sound_pak`, `sound_profile_pick`, `sound_bank`, `sound_names`, `music_table`) liegen in `engine/gamedata` ([module-gamedata.md](module-gamedata.md)).
+
+Abhängigkeiten: `audio` → `core`. `audio` kennt weder Spieldaten noch Welt noch Spiellogik.
 
 ## API (Kurzfassung)
 
 ```cpp
 #include "audio/audio_device.h"
-#include "audio/sound_bank.h"
+#include "gamedata/sound_bank.h"
 
 SoundBank bank(vfs);                               // sound.pak, sndProfiles.pak
 AudioDevice audio(window.handle());                // wirft nie wegen fehlender Soundkarte
@@ -126,7 +124,7 @@ Profile und Skripte nennen Musik mit Ton-Kennungen, die nicht in `sound.pak` lie
 
 ## Prüfung
 
-`pwsh -File tools/build.ps1` baut mit `/W4 /WX` ohne Warnung, `sacred_test` besteht (alle Fälle, auch `assets_*` und `core_*`). `tests/test_audio.cpp` hat 7 Fälle mit 51 Prüfungen gegen die echten Daten:
+`uv run --no-project python -I tools/build.py` baut mit `/W4 /WX` ohne Warnung, `sacred_test` besteht (alle Fälle, auch `assets_*` und `core_*`). `tests/test_audio.cpp` hat 7 Fälle mit 51 Prüfungen gegen die echten Daten:
 
 - `audio_sound_pak_entries`: 50.000 Plätze, alle 6.598 erkannt (3.194 WAV, 3.404 MP3, keine andere Kennung, unbelegte ganz null), Kennungen 2 bis 21.616, Daten lückenlos; MP3: 3.331 direkt, 73 mit Nullbytes von genau einer Rahmenlänge, alle mono 44.100 Hz, enden mit ganzem Rahmen, Bitraten 2.546/766/20/72, 15.771 s.
 - `audio_wav_all`: alle 3.194 WAV dekodiert, 1.825 PCM / 1.369 IMA-ADPCM, Formatzählung wie oben, Länge = `fact` bzw. Daten, Abtastrate 11.025 bis 44.100 Hz, Länge 0,005 bis 600 s; 40 IMA-ADPCM-Einträge bitgleich zum Windows-Codec. Dauer 1,1 s.

@@ -288,6 +288,23 @@ void NetHost::handle_hello(const NetAddress& from, const HelloMsg& m, double now
     clients_.push_back(std::move(c));
 }
 
+ConnectionStats NetHost::stats() const {
+    ConnectionStats sum;
+    for (const auto& c : clients_) {
+        const ConnectionStats& s = c->conn.stats();
+        sum.sent += s.sent;
+        sum.resent += s.resent;
+        sum.received += s.received;
+    }
+    return sum;
+}
+
+PacketLoss NetHost::packet_loss() const {
+    PacketLoss sum = loss_of_left_;
+    for (const auto& c : clients_) sum.add(c->conn.stats());
+    return sum;
+}
+
 void NetHost::drop_client(size_t index, LeaveReason why, double now) {
     const uint8_t id = clients_[index]->id;
     const std::string name = clients_[index]->name;
@@ -298,6 +315,8 @@ void NetHost::drop_client(size_t index, LeaveReason why, double now) {
         r.until = now + kReserveSeconds;
         reserved_.push_back(r);
     }
+    loss_of_left_.add(clients_[index]->conn.stats());
+    last_leave_ = why;
     clients_.erase(clients_.begin() + std::ptrdiff_t(index));
     players_.erase(std::remove_if(players_.begin(), players_.end(), [&](const RemotePlayer& p) { return p.id == id; }),
                    players_.end());

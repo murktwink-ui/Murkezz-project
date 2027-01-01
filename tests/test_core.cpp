@@ -10,8 +10,14 @@
 #include "assets/vfs.h"
 #include "check.h"
 #include "core/file.h"
+#include "core/folders.h"
 #include "core/image.h"
-#include "core/inflate.h"
+#include "core/image_file.h"
+#include "game/save_io.h"
+#include "model/grn.h"
+#include "mods/mod_set.h"
+#include "re/inflate.h"
+#include "re/launcher/system.h"
 
 using namespace sacred;
 using sacred::test::check;
@@ -48,25 +54,26 @@ SACRED_TEST(core_inflate_vectors) {
     std::vector<uint8_t> dyn_expect(text.begin(), text.end());
     for (int i = 0; i < 256; ++i) dyn_expect.push_back(uint8_t(i));
     std::vector<uint8_t> v = from_hex(kDynamic);
-    check(zlib_decompress(ByteView(v.data(), v.size())) == dyn_expect, "dynamische Huffman-Blöcke (Stufe 9, 736 Byte)");
+    check(re::zlib_decompress(ByteView(v.data(), v.size())) == dyn_expect,
+          "dynamische Huffman-Blöcke (Stufe 9, 736 Byte)");
 
     const std::string fix = "abcabcabcabc hallo";
     v = from_hex(kFixed);
-    check(zlib_decompress(ByteView(v.data(), v.size())) == std::vector<uint8_t>(fix.begin(), fix.end()),
+    check(re::zlib_decompress(ByteView(v.data(), v.size())) == std::vector<uint8_t>(fix.begin(), fix.end()),
           "feste Huffman-Blöcke (Stufe 1)");
 
     std::vector<uint8_t> stored_expect;
     stored_expect.reserve(100);
     for (int i = 0; i < 100; ++i) stored_expect.push_back(uint8_t(i));
     v = from_hex(kStored);
-    check(zlib_decompress(ByteView(v.data(), v.size())) == stored_expect, "gespeicherter Block (Stufe 0)");
+    check(re::zlib_decompress(ByteView(v.data(), v.size())) == stored_expect, "gespeicherter Block (Stufe 0)");
 
     // Kaputte Prüfsumme muss auffallen.
     v = from_hex(kFixed);
     v.back() ^= 1;
     bool threw = false;
     try {
-        zlib_decompress(ByteView(v.data(), v.size()));
+        re::zlib_decompress(ByteView(v.data(), v.size()));
     } catch (const std::exception&) {
         threw = true;
     }
@@ -90,14 +97,14 @@ SACRED_TEST(core_image_blit) {
 SACRED_TEST(core_vfs_overlay) {
     // Zwei Wurzeln im Temp-Ordner: Mod überlagert Spielverzeichnis.
     const std::string base = path_join(temp_directory(), "sacred_vfs_test");
-    make_directory(base);
+    re::make_dirs(base);
     const std::string game = path_join(base, "game"), mods = path_join(base, "mods");
     const std::string mod_a = path_join(mods, "mod_a");
-    make_directory(game);
-    make_directory(path_join(game, "bin"));
-    make_directory(mods);
-    make_directory(mod_a);
-    make_directory(path_join(mod_a, "bin"));
+    re::make_dirs(game);
+    re::make_dirs(path_join(game, "bin"));
+    re::make_dirs(mods);
+    re::make_dirs(mod_a);
+    re::make_dirs(path_join(mod_a, "bin"));
     write_file(path_join(game, "bin/Balance.bin"), {1});
     write_file(path_join(game, "bin/World.bin"), {2});
     write_file(path_join(mod_a, "bin/Balance.bin"), {3});
@@ -110,4 +117,84 @@ SACRED_TEST(core_vfs_overlay) {
     check(read_file(vfs.require("bin/World.bin")) == std::vector<uint8_t>{2}, "ohne Mod-Datei das Original");
     check(vfs.find_all("bin/Balance.bin").size() == 2, "find_all findet beide Fundstellen");
     check(vfs.find("bin/gibtsnicht.bin").empty(), "fehlende Datei gibt leeren Pfad");
+}
+
+// Paths are UTF-8 inside the engine: a folder with letters of three alphabets, which no Windows code page has together.
+SACRED_TEST(core_file_names_utf8) {
+    const std::string dir = path_join(temp_directory(), "sacred Müller Сакред 神聖");
+    const std::string name = "Größe Привет 日本.txt", file = path_join(dir, name), copy = path_join(dir, "copy.txt");
+    re::remove_file(file);
+    re::remove_file(copy);
+    re::remove_dir(dir);
+
+    check(re::make_dirs(dir) && re::dir_exists(re::native_path(dir)), "folder created");
+#ifdef _WIN32
+    // Bytes read in the code page of the system would come back unchanged too, only the real name tells.
+    wchar_t temp[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, temp);
+    check(GetFileAttributesW((std::wstring(temp) + L"sacred Müller Сакред 神聖").c_str()) != INVALID_FILE_ATTRIBUTES,
+          "the folder has this name on the disk");
+#endif
+    write_file(file, {1, 2, 3});
+    check(re::list_dir(dir, kOnlyFiles) == std::vector<std::string>{name} && re::list_dir(dir, kOnlyFolders).empty(),
+          "the name comes back unchanged");
+    check(file_exists(file) && read_file(file) == std::vector<uint8_t>{1, 2, 3}, "written and read");
+    check(re::write_file(file, std::vector<uint8_t>{4, 5}) && re::list_dir(dir, kOnlyFiles).size() == 1,
+          "replaced, no temporary file left");
+    check(RandomAccessFile(file).read_at(1, 1) == std::vector<uint8_t>{5}, "read at a position");
+    check(re::copy_file(file, copy, kReplaceExisting) && read_file(copy) == std::vector<uint8_t>{4, 5}, "copied");
+    check(re::remove_file(copy) && re::remove_file(file) && !file_exists(file), "files deleted");
+    check(re::remove_dir(dir) && !re::dir_exists(re::native_path(dir)), "folder deleted");
+}
+
+// load_order.txt as the launcher writes it (UTF-8) and as an old editor does (code page of the system).
+SACRED_TEST(core_load_order_encodings) {
+    const std::string folder = "Müller", mods = path_join(temp_directory(), "sacred_load_order_test");
+    const std::string order = path_join(mods, "load_order.txt");
+    re::make_dirs(mods);
+    re::make_dirs(path_join(mods, folder));
+    std::vector<std::string> lines{folder};
+    std::string ansi;
+    if (re::launcher::to_ansi(folder, &ansi)) lines.push_back(ansi);
+    for (const std::string& line : lines) {
+        write_file(order, std::vector<uint8_t>(line.begin(), line.end()));
+        const auto set = ModSet::load("", mods);
+        check(set->mods().size() == 1 && set->mods()[0].folder == folder,
+              "the mod folder is found, " + std::to_string(line.size()) + " bytes in load_order.txt");
+    }
+    re::remove_file(order);
+    re::remove_dir(path_join(mods, folder));
+    re::remove_dir(mods);
+}
+
+// Pins the CRC-32 of anvil to the standard values: saves, the shared chest, models and PNG depend on them.
+SACRED_TEST(core_crc32) {
+    const std::string text = "123456789";
+    const std::vector<uint8_t> bytes(text.begin(), text.end());
+    const uint32_t standard = 0xCBF43926u;
+
+    check(re::crc32(bytes.data(), bytes.size()) == standard, "CRC-32 of 123456789");
+    check(re::crc32(bytes.data(), 0) == 0, "CRC-32 of empty input is 0");
+
+    // A running value continues the checksum: two parts give the same result as one.
+    const uint32_t head = re::crc32(bytes.data(), 4);
+    check(re::crc32(bytes.data() + 4, bytes.size() - 4, head) == standard, "CRC-32 in two parts");
+}
+
+// A macOS app must not write into itself: settings, saves and log go to the folder with the game data.
+SACRED_TEST(app_bundle_folders) {
+    const std::string bare = "/opt/sacred";
+    check(program_directory_for(bare, "/home/u") == bare && resource_directory_for(bare) == bare,
+          "a bare program keeps everything in its own folder");
+
+    const std::string around = path_join(re::executable_dir(), "app-bundle-test");
+    const std::string bundle = around + "/Sacred Gold.app/Contents/MacOS";
+    check(program_directory_for(bundle, "/home/u") == path_join("/home/u", "Games/sacred"),
+          "an app without game data beside it uses ~/Games/sacred");
+    check(resource_directory_for(bundle) == path_join(bundle, "../Resources"), "shipped files lie in Resources");
+
+    re::make_dirs(re::native_path(path_join(around, "PAK")));
+    write_file(path_join(around, "PAK/texture.pak"), {1});
+    check(program_directory_for(bundle, "/home/u") == around, "game data beside the app wins");
+    re::remove_file(path_join(around, "PAK/texture.pak"));
 }

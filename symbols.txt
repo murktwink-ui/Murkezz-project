@@ -27,6 +27,8 @@ NetScript_ApplyNpcStateHome 0x46174E l
 NetScript_HireAsCompanion 0x462A99 l
 Script_RemoveObjectFunctions 0x464330 f
 Quest_Save 0x465690 f
+Quest_SaveHeroCheck 0x467246 l
+Quest_LoadHeroCheck 0x46A2D7 l
 NetScript_RunFunction 0x46BA90 f
 NetScript_RunByName 0x46BF40 f
 Script_ChangeDefPos 0x46F890 f
@@ -56,6 +58,10 @@ NetScript_PlayMusic 0x4ADAA0 f
 NetScript_Teleporter 0x4AE040 f
 Script_AddObjectFunction 0x4B9740 f
 Creature_MeleeState 0x4E0300 f
+Creature_RangedState 0x4DBFC0 f
+Creature_DrawBlade 0x4D4B70 f
+Creature_TakeBow 0x4D4A80 f
+Creature_HoldsRanged 0x54A2A0 f
 Creature_AttackStep 0x4EA1F0 f
 Creature_SetSpeed 0x4F75F0 f
 Creature_OrderWay 0x4F7710 f
@@ -163,6 +169,7 @@ g_search_grid 0xABA8F8 l
 g_world 0xAD3560 l
 g_object_manager 0xAD5C40 l
 g_frame_counter 0xCD7A50 l
+g_game_time 0xCD7A60 l
 Movie_Player 0x17E9FC8 l
 Settings_DetailLevel 0x182EE78 l
 ObjectManager_Move 0x5FCCB0 f
@@ -305,6 +312,14 @@ ParticleGrenadeImpact_Ctor 0x7B67E0 f
 ParticleGrenadeImpact_Run 0x7B6BE0 f
 ParticleGrenadeImpact_Draw 0x7B6DD0 f
 ParticleGrenadeImpact_Start 0x7B70A0 f
+ParticleDwarfFlame_Ctor 0x7B34D0 f
+ParticleDwarfFlame_Run 0x7B35F0 f
+ParticleDwarfFlame_Draw 0x7B37A0 f
+ParticleDwarfFlame_Start 0x7B3870 f
+ParticleShootImpact_Ctor 0x7B9020 f
+ParticleShootImpact_Run 0x7B90B0 f
+ParticleShootImpact_Draw 0x7B9110 f
+ParticleShootImpact_Start 0x7B9180 f
 ParticleForgeElem_Ctor 0x7A72E0 f
 ParticleForgeElem_Start 0x7A7C30 f
 ParticleForgeElem_Run 0x7A7500 f
@@ -321,3 +336,10 @@ Weather_HandleEvent 0x419A70 f
 Options_GetScreenQuake 0x81DDE0 f
 Sound_PlayRumble 0x697220 f
 Creature_FootStep 0x639080 f
+Statistics_HitChanceLastFoe 0x424000 f
+Statistics_RecordKill 0x424250 f
+Statistics_LastKill 0x424700 f
+WeaponArt_DamageFactor 0x4D1EB0 f
+Hero_SelectedArtDamage 0x6A6550 f
+StatsWindow_DrawKindIcons 0x6A7140 f
+StatsWindow_Draw 0x6A9F20 f

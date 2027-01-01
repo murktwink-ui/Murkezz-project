@@ -204,6 +204,7 @@ public:
     const MusicRequest& music() const { return playing_; }
     std::vector<int> take_movies();  // Nummern wie MovieCue (engine/video/movie_table.h)
     bool take_leave_game();          // InfoPlayer 6 (end of the game): back to the main menu once the films are over
+    bool campaign_over() const { return campaign_over_; }  // stays after take_leave_game
     std::vector<std::string> take_sounds();
     bool take_hero_teleport(CellPos& out);
     // Heimatpunkt des Helden, den SetNPCState "HERO" mit 4D setzt (gehört dem Kampf und steht in dessen Stand).
@@ -252,6 +253,14 @@ private:
     bool ops_actors(const script::Record& r, const script::CallContext& ctx);  // Verhalten, Animation, Ton, Szene
     bool ops_items(const script::Record& r, const script::CallContext& ctx);   // Gegenstände, Belohnungen, Karte
     bool ops_quests(const script::Record& r, const script::CallContext& ctx);  // Questauswahl, Händler, Questbits
+    Creature* named_creature(const std::vector<const std::string*>& names, size_t k, const script::CallContext& ctx);
+    bool op_wait(const script::Record& r, const std::vector<const std::string*>& names, const script::CallContext& ctx);
+    bool op_play_anim(const std::vector<const std::string*>& names, const std::vector<int32_t>& numbers,
+                      const script::CallContext& ctx);
+    bool op_act_obj(const script::Record& r, const std::vector<const std::string*>& names,
+                    const script::CallContext& ctx);
+    bool op_particles(const std::vector<const std::string*>& names, const std::vector<int32_t>& numbers);
+    bool op_autosave(const script::Record& r);
     bool hero_qbit_record(const script::Record& r);
     bool reject_quest();
     void enqueue(Creature& c, SceneStep step);
@@ -312,6 +321,7 @@ private:
     MusicRequest playing_;
     std::vector<int> movies_;
     bool leave_game_ = false;
+    bool campaign_over_ = false;
     std::vector<std::string> sounds_;
     SceneState scene_;
     std::vector<std::pair<std::string, script::CallContext>> calls_;

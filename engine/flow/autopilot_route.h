@@ -15,7 +15,8 @@
 //   answer <n>              Knopf n des offenen Fensters anklicken
 //   close                   alle Fenster mit ihrem ersten Knopf schließen
 //   talk <Name>             zur Kreatur des Namens gehen und sie anklicken, bis ihr Fenster offen ist
-//   touch <Name>            zur Kreatur gehen und sie einmal anklicken, ohne auf ein Fenster zu warten
+//   touch <name>            walk up to the creature and click it once, without waiting for a window; a container with
+//                           that name (the pump switch of the dam): click it until it is open
 //   open <cx> <cy>          den Behälter in der Zelle anklicken, bis er geleert ist
 //   walk <cx> <cy> [r]      auf den Boden klicken, bis der Held höchstens r Zellen entfernt ist (Vorgabe 1)
 //   march <cx> <cy> [r]     weit entferntes Ziel: Weg über die ganze Karte planen (flow/autopilot_march.h) und ihn
@@ -26,7 +27,8 @@
 //                           The cell itself counts, not the one next to it: a trigger area can be a single cell
 //   gate <Name> <zx> <zy>   dasselbe für ein benanntes Objekt (Teleporter eines Skripts)
 //   hunt <cx> <cy> <r>      hingehen und jede angreifbare Kreatur bis r Zellen um die Stelle bekämpfen
-//   hunt <cx> <cy> <r> <Name>  dazu die genannte, wo sie auch ist (Anführer mit Folge)
+//   hunt <cx> <cy> <r> <Name>  also the named one, wherever it is (a leader whose death has a consequence): the step
+//                              ends with its death, or the run stops here
 //   hunt <cx> <cy> <r> !<Name>  all but the named one
 //   loot <r>                liegende Gegenstände bis r Zellen um den Helden anklicken
 //                           a thing whose pickup runs a script and that no click reaches: he walks up to it

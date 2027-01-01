@@ -19,14 +19,15 @@
 #include "assets/texture.h"
 #include "assets/vfs.h"
 #include "audio/audio_device.h"
-#include "audio/sound_bank.h"
 #include "audio/stream.h"
 #include "core/file.h"
 #include "core/image.h"
 #include "core/log.h"
 #include "display.h"
 #include "gamedata/gamedata.h"
+#include "gamedata/sound_bank.h"
 #include "gfx/renderer.h"
+#include "input_frame.h"
 #include "model/mdl.h"
 #include "model/render.h"
 #include "platform/clock.h"
@@ -40,34 +41,10 @@
 namespace sacred {
 namespace {
 
-struct Keys {
-    bool prev[256] = {};
-    bool edge(const Window& w, int vk) {
-        const bool now = w.key_down(vk);
-        const bool e = now && !prev[vk & 0xff];
-        prev[vk & 0xff] = now;
-        return e;
-    }
-    // Flanke mit Tastenwiederholung beim Halten (nach 400 ms alle 50 ms), für Rücktaste und Entf im Namensfeld.
-    unsigned long next_repeat[256] = {};
-    bool repeat(const Window& w, int vk) {
-        const unsigned long t = tick_ms();
-        if (edge(w, vk)) {
-            next_repeat[vk & 0xff] = t + 400;
-            return true;
-        }
-        if (w.key_down(vk) && long(t - next_repeat[vk & 0xff]) >= 0) {
-            next_repeat[vk & 0xff] = t + 50;
-            return true;
-        }
-        return false;
-    }
-};
-
 int preview_menu(const Options& opt, const Vfs& vfs) {
     const std::string ini = arg_value("-ini") ? arg_value("-ini") : default_settings_path();
     UiSettings settings;
-    const bool have_ini = load_settings(ini, &settings);
+    const bool have_ini = settings_file_allowed() && load_settings(ini, &settings);
     log_line("Menü: Einstellungen %s (%s)", ini.c_str(), have_ini ? "gelesen" : "Vorgabe");
 
     DisplayControl display(opt);
@@ -153,7 +130,7 @@ int preview_menu(const Options& opt, const Vfs& vfs) {
     float music_volume = float(settings.music_volume) / 100.0f;
 
     Clock clock;
-    Keys keys;
+    KeyEdges keys;
     double last = 0;
     bool shot_done = false;
     bool prev_mouse = false;
@@ -245,7 +222,7 @@ int preview_menu(const Options& opt, const Vfs& vfs) {
                     break;
                 case FrontendEvent::Kind::ApplySettings: {
                     const bool ok = display.apply(*r, e.settings.display());
-                    const bool saved = save_settings(ini, e.settings);
+                    const bool saved = settings_file_allowed() && save_settings(ini, e.settings);
                     log_line("Menü: Einstellungen übernommen (%s), %s %s",
                              ok ? "Anzeige umgestellt" : "Anzeige abgelehnt",
                              saved ? "gespeichert in" : "nicht gespeichert:", ini.c_str());

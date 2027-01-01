@@ -1,5 +1,7 @@
 # Manual
 
+re-sacredgold is an unofficial fan-made engine for Sacred Gold. It brings no game files, you play with your own copy of the game.
+
 ## Install
 
 1. Download `re-sacredgold-setup.exe` from the [latest release](https://github.com/maluramichael/re-sacredgold/releases/latest).
@@ -8,15 +10,15 @@
 
 **You need** Windows XP SP3 (32-bit) or any later Windows, DirectX 9 (there is a software fallback for the picture) and your own copy of Sacred Gold, patch level 2.28. The digital release is the tested one. Setup and programs are 32-bit builds and are checked against the exports of the XP system libraries; nobody has run them on a real XP machine yet.
 
-The engine reads your game folder and never writes into its `Save` folder. macOS and Linux have no release: build it yourself ([building.md](building.md)).
+The engine reads your game folder and never writes into its `Save` folder. macOS and Linux have no release: build it yourself, launcher included ([building.md](building.md)).
 
 ## Launcher
 
-`re-sacredgold-launcher.exe` sits next to the engine; the setup points the shortcuts at it and adds "re-sacredgold (direct)" for the engine alone. Its pages hold every setting of `sacred.ini` and every start switch, key bindings included.
+`re-sacredgold-launcher` sits next to the engine. On Windows the setup points the shortcuts at it and adds "re-sacredgold (direct)" for the engine alone. Its pages hold every setting of `sacred.ini` and every start switch, key bindings included.
 
 - **Play** saves the mod order, `sacred.ini` and `launcher.ini` and starts the game.
-- **Picture:** resolution (a mode of the monitor or any typed size), window, borderless or exclusive full screen, renderer, interface size, VSync. Alt+Enter switches while the game runs.
-- **Workshop:** "Try a place" starts at a prepared spot without menu and intro, and the cheats help testing.
+- **Picture:** size (a monitor mode or any typed width and height), windowed, borderless or exclusive full screen, renderer, interface size, VSync. In `sacred.ini`, the exclusive mode is `window = fullscreen`. Alt+Enter switches while the game runs.
+- **Game:** the Cheats check unlocks the Cheats tab of the in-game menu for testing.
 
 Details (German): [launcher.md](launcher.md).
 
@@ -31,10 +33,12 @@ Details (German): [launcher.md](launcher.md).
 | L, M, hold Tab | quest book, world map, overview map |
 | H | call, mount and leave the horse |
 | F6, F9, F8 | save now, save and load |
-| F10 | menu of the engine: settings, statistics, achievements, shared chest; in the main menu and in the game, the game stands still meanwhile |
+| F10 | menu of the engine: settings, saves, statistics, achievements, shared chest; in the main menu and in the game, the game stands still meanwhile |
 | Esc | close windows, then the game menu |
 
-Two keys per action can be set in the menu (F10, Controls and 2nd keys), in the launcher or as `key_*` and `key2_*` in `sacred.ini`.
+Two keys per action can be set in the menu (F10, Controls), in the launcher or as `key_*` and `key2_*` in `sacred.ini`.
+
+Open **F10 → Saves** while playing to quick save or quick load the same slot as F9 and F8. **Save now** uses the next rotating auto-save slot, like F6. Change the window mode under **F10 → Picture** to apply and save it for your next start.
 
 ## Extras of the engine
 
@@ -48,8 +52,8 @@ All of them are off in original mode (`-original` or the tick box in the launche
 - **Shared chest:** one chest of 20 x 8 cells for all your heroes (`shared_chest`), opened from F10, not during a fight. A crash can leave an item twice but never loses it.
 - **Quick cast** (`quick_cast = 1`): a combat art key casts at the pointer at once.
 - **Teleporter map:** instead of the stones' list, activated stones are shown on the world map and a click travels (launcher, Controls).
-- **Cheats** for testing: one hit kills, invulnerable, faster walking (`-cheat-kill`, `-cheat-god`, `-cheat-speed`) and with `-cheat-menu` tabs for gold, items, levels and teleporting. A game where a cheat was used is marked in its save.
-- **Teleporter into every place** (for testers): tick "Cheat, teleporter and developer tabs in the in-game menu" on the Workshop page of the launcher, press F10 and open the Teleporters tab. Choose *Where* (waystones, areas of the world, caves and dungeons), the *Place* (left and right, or type its number), what the hero has after the jump (as carried, as in a new game, everything) and *Jump*. The list is read from your game data. From the main menu a new hero of the chosen class is made. After a jump the game writes no auto-save; F9 and the save window still work.
+- **Cheats** for testing: one hit kills, invulnerable, faster walking (`-cheat-kill`, `-cheat-god`, `-cheat-speed`). The launcher’s **Cheats** checkbox also gives access to gold, items, levels and teleporting in F10. A game where a cheat was used is marked in its save.
+- **Teleporter into every place** (for testers): enable Cheats on the Game page of the launcher, press F10 and use the teleporter rows in Cheats. Choose *Where* (waystones, areas of the world, caves and dungeons), the *Place* (left and right, or type its number), what the hero has after the jump (as carried, as in a new game, everything) and *Jump*. The list is read from your game data. From the main menu a new hero of the chosen class is made. After a jump the game writes no auto-save; F9 and the save window still work.
 
 ## Saves
 
@@ -75,6 +79,26 @@ net_port = 26180
 
 The default master server is a test server without an uptime promise. An empty value turns the list off. To run your own, see [building.md](building.md#master-server).
 
+### Anonymous match report
+
+**Off by default.** With the tick box on the page Online of the launcher (`match_report = 1` in `sacred.ini`), the host sends one small record to the master server when a network game ends. We do this only to find problems: connections that break off, high ping, a version or a system that fails. No advertising, no profiles of players, not passed on. This is all of it:
+
+```
+game: sacred
+game version: 0.19.0
+mode: ancaria
+players: 4
+duration: 7 min
+average ping: 45 ms
+worst ping (95 %): 90 ms
+lost packets: 1 %
+ended: finished
+system: Windows
+report format: 1
+```
+
+No names, no addresses, no chat, no time of day. The master server sees the sender's address, as with every packet, but does not store it with the record. It only adds the numbers up. Players who join send nothing, a host nobody joined sends nothing. Each record that goes out is also in `sacred.log`. [What we collect and why](https://games.devnetik.de/match-report)
+
 ## Mods
 
 Put each mod into a folder below `mods` next to `sacred.exe` (or pass `-mods <folder>`). The launcher lists them with their conflicts, switches them on and off, orders them (the top one wins) and installs them from `.zip` files. Archives with unsafe paths are refused as a whole.
@@ -94,4 +118,4 @@ Put each mod into a folder below `mods` next to `sacred.exe` (or pass `-mods <fo
 
 ## When something is wrong
 
-`sacred.log` next to the program says what happened. [Open an issue](https://github.com/maluramichael/re-sacredgold/issues/new/choose) or come to the [Discord](https://malura.de/go/discord?ref=re-sacredgold).
+`sacred.log` next to the program says what happened. If the program folder is read only (Program Files), `sacred.ini`, `sacred.log`, achievements and saves are in `%APPDATA%\re-sacredgold` instead (macOS: `~/Library/Application Support/re-sacredgold`, Linux: `~/.config/re-sacredgold`). [Open an issue](https://github.com/maluramichael/re-sacredgold/issues/new/choose) or come to the [Discord](https://malura.de/go/discord?ref=re-sacredgold).

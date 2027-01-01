@@ -8,6 +8,7 @@
 #include "check.h"
 #include "core/file.h"
 #include "flow/autosave.h"
+#include "re/menu_standard.h"
 #include "ui/internal_menu.h"
 #include "ui/settings.h"
 
@@ -201,8 +202,8 @@ void clean_store(const SaveStore& st) {
     for (int i = 0; i < 100; ++i) st.remove(i);
     for (const int i : {97, 98, 99}) {
         const std::string p = path_join(st.dir(), SaveStore::file_name(i)) + ".tmp";
-        remove_directory(p);
-        remove_file(p);
+        re::remove_dir(p);
+        re::remove_file(p);
     }
 }
 
@@ -248,7 +249,7 @@ SACRED_TEST(autosave_rotation_on_disk) {
     check(st.free_slot() == 40, "erster freier Platz ist wieder 40");
     for (int i = 1; i < kAutoSaveFirstSlot; ++i) st.remove(i);
     clean_store(st);
-    remove_directory(dir);
+    re::remove_dir(dir);
 }
 
 // Atomar: ein Abbruch beim Schreiben (Hilfsdatei halb da) lässt den alten Stand ganz.
@@ -272,12 +273,12 @@ SACRED_TEST(autosave_atomic_write) {
     const SaveFileData kept = state_of(98, 1000, 0x33);
     st.write(kept);
     const std::string blocker = path_join(dir, SaveStore::file_name(98)) + ".tmp";
-    make_directory(blocker);
+    re::make_dirs(blocker);
     check(!st.write(state_of(98, 2000, 0x44)) && st.read(98, &r) && r.state == kept.state,
           "Schreiben scheitert (Ordner an der Stelle der Hilfsdatei): als Fehler gemeldet, alter Stand ganz");
-    remove_directory(blocker);
+    re::remove_dir(blocker);
     clean_store(st);
-    remove_directory(dir);
+    re::remove_dir(dir);
 }
 
 // Einstellungen: eigene Schlüssel, getrennt von der Option autosave des Optionsfensters (Speicherpunkte der Quests).
@@ -302,15 +303,15 @@ SACRED_TEST(autosave_settings_and_menu) {
               parse_settings("autosave_slots = 1\n", d).autosave_slots == 1,
           "Grenzen 1 bis 60 Minuten, 1 bis 10 Plätze");
 
-    // Internes Menü: Reiter Spiel, ein Eintrag je Einstellung und die Zeile "Jetzt speichern".
+    // The auto-save settings stay in Game and the manual action is in Saves.
     InternalMenu menu;
     menu.load(d);
     menu.open();
     const std::vector<std::string> tabs = menu.menu().tabs();
-    int game = 0;
+    int saves = 0;
     for (size_t i = 0; i < tabs.size(); ++i)
-        if (tabs[i] == "game") game = int(i);
-    menu.select_tab(game);
+        if (tabs[i] == re::menu::kTabSaves) saves = int(i);
+    menu.select_tab(saves);
     menu.set_value("autosave_minutes", 12);
     menu.set_value("modern_autosave", 0);
     UiSettings out;

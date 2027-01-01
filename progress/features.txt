@@ -51,6 +51,7 @@ Game | Script interpreter runs all function blocks | script_flow_synthetic,scrip
 Game | Script host places creatures and objects | flow_session_seraphim,flow_classes_start
 Game | Creatures walk and idle | flow_scene_actors
 Game | Creature AI and attacks | combat_creature_attacks,combat_hero_death
+Game | Creatures with bows shoot from a distance | combat_creature_archer_shoots,combat_creature_archer_wall,combat_creature_archer_distance,combat_creature_archer_blade,combat_creature_archer_undead,net_world_creature_arrow
 Game | NPC dialogs | interact_dialog
 Game | Traders | trade_script_marks,trade_merchants_and_stock,trade_buy_and_sell,trade_save_keeps_stock
 Game | Blacksmith | smith_price_and_shares,smith_fill_and_empty,smith_upgrades_in_tables,smith_work_on_blade,smith_window_flow,smith_dwarf_own
@@ -59,7 +60,7 @@ Game | Doors, chests and triggers | interact_chest,interact_door
 Game | Teleports into caves and dungeons | interact_cave
 Game | Teleporter stones (travel between them) | waypoint_travel
 Game | Horses | horse_balance_data,horse_prices,horse_riding_rules,horse_stables,horse_buy,horse_ride,horse_blocked_cells,horse_rider_motions,horse_sell_heal,horse_dwarf,horse_window_flow,horse_save
-Game | Save and load | savegame_roundtrip,savegame_header_rejects,savegame_music,savegame_map,save_store_roundtrip,original_save_synthetic,original_save_rejects_damage,original_save_files,original_save_into_session,original_save_write_identity,original_save_write_patch,original_save_write_rejects,original_save_write_files,original_save_export_session,deflate_roundtrip
+Game | Save and load | savegame_roundtrip,savegame_header_rejects,savegame_music,savegame_map,save_store_roundtrip,original_save_synthetic,original_save_rejects_damage,original_save_files,original_save_into_session,original_save_write_identity,original_save_write_patch,original_save_write_gold,original_save_gold_samples,original_save_write_rejects,original_save_write_files,original_save_export_session,deflate_roundtrip
 Game | Autopilot plays from program start into the first quest | autopilot_playthrough
 
 Rules | Character values and levels | rules_balance,rules_curves,rules_health,rules_heroes
@@ -84,7 +85,7 @@ Interface | Options saved to sacred.ini | ui_settings_file
 Interface | From the menu into the game | flow_states,flow_script
 Interface | Bottom bar (health ring, experience, arts, potion belt) | hud_layout_clicks,hud_images_table,hud_frame_flow
 Interface | Inventory window | hud_inventory_logic,hud_hero_template,hud_frame_flow,hud_item_pictures
-Interface | Character window | hud_hero_template,hud_frame_flow
+Interface | Character window | hud_hero_template,hud_frame_flow,hud_stats_rows_of_zero,hud_stats_to_hit,hud_stats_damages
 Interface | Quest book | quest_book_window,interact_given_item,interact_quest_chapter
 Interface | Maps (mini map, world map) | hud_map_explored,world_map_data,hud_world_map_window,savegame_map,savegame_map_original
 Interface | Trade window | trade_window_flow
@@ -99,7 +100,7 @@ Sound | Sounds in the game (steps, combat) | combat_sound_events
 Movies | Play movies with sound | video_frames,video_realtime
 Movies | Movies at the right moments (intro on new game) | flow_session_seraphim
 
-Extras | Installer | setup_game_check
+Extras | Installer | game_check_sha256,game_check_folder,game_check_gog
 Extras | Mod overlay of whole files | core_vfs_overlay
 Extras | Mods replace single entries | mods_formats,mods_archive_entries,mods_text_and_tables
 Extras | Mod load order and conflicts | mods_load_order_and_conflicts

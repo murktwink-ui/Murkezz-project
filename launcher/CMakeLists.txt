@@ -1,6 +1,5 @@
-# re-sacredgold-launcher.exe: the launcher of anvil with the controls of this game (docs/launcher.md). Built like the
-# engine and the setup (v141_xp, static runtime, subsystem 5.01).
-set(SACRED_VERSION "dev" CACHE STRING "Versionsnummer in Setup und Apps-Eintrag (tools/build.ps1 -Version)")
+# re-sacredgold-launcher, on every system: the launcher of anvil with the controls of this game (docs/launcher.md). On
+# Windows built like the engine and the setup (v141_xp, static runtime, subsystem 5.01), elsewhere with SDL2.
 
 # Everything but the window program, so that sacred_test has it (tests/test_launcher.cpp).
 add_library(sacred_launcher STATIC controls.cpp sacred.cpp sacred.h)
@@ -15,6 +14,6 @@ anvil_embed(sacred_launcher sacred_icon art/icon.png)
 add_executable(re_sacredgold_launcher WIN32 main.cpp launcher.rc)
 set_target_properties(re_sacredgold_launcher PROPERTIES OUTPUT_NAME re-sacredgold-launcher)
 target_link_libraries(re_sacredgold_launcher PRIVATE sacred_launcher)
-if(NOT RE_CHECK)
+if(WIN32 AND NOT RE_CHECK)
   target_link_options(re_sacredgold_launcher PRIVATE /SUBSYSTEM:WINDOWS,5.01)
 endif()

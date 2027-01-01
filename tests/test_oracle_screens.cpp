@@ -42,12 +42,15 @@
 #include "ui/frontend_assets.h"
 #include "ui/settings.h"
 #include "ui/ui.h"
+#include "video/movie_player.h"
+#include "video/movie_screen.h"
 #include "world/world.h"
 
 using namespace sacred;
 using sacred::test::channel_gap;
 using sacred::test::check;
 using sacred::test::dump_shots;
+using sacred::test::native_oracle_path;
 using sacred::test::oracle_path;
 
 namespace {
@@ -597,19 +600,18 @@ SACRED_TEST_DATA(walk_pictures_vs_oracle) {
 // Das Original verschiebt dabei die Kamera und zeigt die Welt durch die Fenster; die Engine zeichnet hier nur die
 // Oberfläche auf Schwarz. Verglichen werden deshalb die Zahlen des Statistikfensters mit denen des Bildes und die Lage
 // der Tränke im Raster. Nicht gleich sind Schrift (das Original nimmt eine andere Schriftart und setzt die Zeilen 1 bis
-// 4 Pixel tiefer), die Zeilen "To Hit" und "Combat Arts", die Flügel (Textur), die Reiter und die Farbe der
+// 4 Pixel tiefer), die Flügel (Textur), die Reiter und die Farbe der
 // Rasterlinien (Bilder unter ~/.claude/screenshots/re-sacredgold/3417, docs/plan.md S10). Ein Pixelvergleich der
 // Fenster folgt erst mit der Kameraverschiebung des Originals und der Welt dahinter.
 SACRED_TEST_DATA(hud_stats_inventory_vs_oracle) {
-    const std::string saves = oracle_path(game_dir, "saves/GAME00-gelaufen.PAK");
-    const std::string image = oracle_path(game_dir, "s7-laden/b7.png");
-    if (!file_exists(saves) || !file_exists(image)) {
-        std::printf("     übersprungen, Orakeldateien fehlen: %s\n", saves.c_str());
-        return;
-    }
+    const std::string saves = native_oracle_path(game_dir, "saves/GAME00-gelaufen.PAK", __func__);
+    const std::string image = native_oracle_path(game_dir, "s7-laden/b7.png", __func__);
+    if (saves.empty() || image.empty()) return;
     const Image want = load_image_file(image);
     const std::vector<uint8_t> bytes = read_file(saves);
     const OriginalSave save = read_original_save(ByteView(bytes.data(), bytes.size()));
+    // Run alone, no earlier case has registered the game's fonts: Windows would draw the writing in another face.
+    fonts_registered(game_dir);
 
     Vfs vfs(game_dir, "");
     game::SessionConfig cfg;
@@ -662,9 +664,31 @@ SACRED_TEST_DATA(hud_stats_inventory_vs_oracle) {
           "Angriff " + std::to_string(v.attack) + ", Abwehr " + std::to_string(v.defense) + " (Original 32, 26)");
     check(v.damage_min == 30 && v.damage_max == 33,
           "Waffe " + std::to_string(v.damage_min) + "-" + std::to_string(v.damage_max) + " (Original 30-33)");
+    check(v.hit_chance == 0, "To Hit " + std::to_string(v.hit_chance) + " % (original 0 %, no foe killed)");
+    check(v.art_min == 26 && v.art_max == 28,
+          "Combat Arts " + std::to_string(v.art_min) + "-" + std::to_string(v.art_max) + " (original 26-28)");
     check(v.resist_sum == 16, "Widerstand " + std::to_string(v.resist_sum) + " (Original 16)");
     check(v.gold == 0 && v.skill_points == 0, "Gold 0, keine freien Fertigkeitspunkte");
     check(v.skills.size() == 2 && v.skills[0].level == 1 && v.skills[1].level == 1, "zwei Fertigkeiten auf Stufe 1");
+
+    // The writing of To Hit, 0 %, Combat Arts, the skill points 0 and Gold 0 begins and ends at the same columns.
+    auto writing = [](const Image& img, const Rect& r) {
+        int x0 = r.x1, x1 = r.x0;
+        for (int y = r.y0; y < r.y1; ++y)
+            for (int x = r.x0; x < r.x1; ++x)
+                if ((img.at(x, y) >> 16 & 0xff) > 200 && (img.at(x, y) >> 8 & 0xff) > 200) {
+                    x0 = (std::min)(x0, x);
+                    x1 = (std::max)(x1, x);
+                }
+        return std::pair<int, int>(x0, x1);
+    };
+    for (const Rect& r : {Rect{840, 267, 908, 286}, Rect{840, 287, 908, 304}, Rect{840, 329, 908, 346},
+                          Rect{886, 52, 906, 71}, Rect{735, 369, 840, 386}}) {
+        const auto a = writing(got, r), b = writing(want, r);
+        std::printf("     row %d: engine %d-%d, original %d-%d\n", r.y0, a.first, a.second, b.first, b.second);
+        check(a.second > a.first && std::abs(a.first - b.first) <= 3 && std::abs(a.second - b.second) <= 3,
+              "writing in the row " + std::to_string(r.y0));
+    }
 
     // Lage der roten Tränke im Raster: Schwerpunkt der kräftig roten Pixel im Bereich des Rucksacks (Spalte 0 mit zwei
     // Tränken und die Zelle (6, 3)), Engine und Orakel höchstens drei Pixel auseinander.
@@ -791,9 +815,8 @@ SACRED_TEST_DATA(ui_newgame_loading_phases_vs_oracle) {
     fe.set_original_mode(true);
     fe.set_assets(&assets);
     for (const Phase& ph : kPhases) {
-        const std::string path = oracle_path(game_dir, ph.file);
-        check(file_exists(path), std::string("Orakel-Bild vorhanden: ") + path);
-        if (!file_exists(path)) continue;
+        const std::string path = native_oracle_path(game_dir, ph.file, __func__);
+        if (path.empty()) continue;
         const Image want = load_image_file(path);
         fe.open(Screen::Loading);
         fe.set_loading_progress(ph.progress);
@@ -883,4 +906,57 @@ SACRED_TEST_DATA(ui_campaign_screens_vs_oracle) {
     frames(3, 0.02, 1000, 600, false);
     check(fe.hero_chosen() < 0, "freier Sockel: keine Wahl");
     compare("heroes/h17-underworld-leerer-platz.png", "uw-empty-slot", cursor_version, kMovingScene);
+}
+
+// S5: the intro film against the 15 pictures of the burst p05-intro (one every 10 s of wall time, the film ran at about
+// 6 s per picture). The moments were searched once: the best picture of the whole film per recording, the neighbouring
+// pictures are far off. The recording was made without COMPAT_VIDEO (tools/oracle/native/run.py strips it, else the
+// hook sees no film), so the film is placed that way.
+SACRED_TEST_DATA(intro_film_vs_oracle) {
+    // Film time of each recording. Measured on Windows with DirectShow, permille of the pixels that differ by more
+    // than 24 in a channel: 1 for the first (almost black) picture, 0 for the other fourteen.
+    static const double moments[15] = {0.28,  8.40,  14.16, 20.08, 26.00, 31.92, 37.84, 43.84,
+                                       49.96, 56.28, 62.68, 68.96, 75.20, 81.64, 87.96};
+    constexpr int kLimit = 2;
+    std::vector<Image> want;
+    for (int i = 0; i < 15; ++i) {
+        char file[64];
+        std::snprintf(file, sizeof(file), "slice1a/p05-intro-%03d.png", i);
+        const std::string path = native_oracle_path(game_dir, file, __func__);
+        if (path.empty()) return;
+        want.push_back(load_image_file(path));
+    }
+    std::string why;
+    if (!movies_available(&why)) {
+        std::printf("     skipped %s: films cannot be played (%s)\n", __func__, why.c_str());
+        return;
+    }
+    MoviePlayer player;
+    MovieOpenOptions opt;
+    opt.audio = MovieAudio::Off;
+    opt.realtime = false;
+    check(player.open(path_join(game_dir, "movie/Intro.wmv"), opt, &why), "intro: opens " + why);
+    if (!player.is_open()) return;
+
+    SoftRenderer soft(1024, 768);
+    Image frame, got;
+    TextureId tex = 0;
+    for (int i = 0; i < 15; ++i) {
+        const std::string name = "intro-" + std::to_string(i);
+        if (!player.grab_frame_at(moments[i], frame, nullptr, &why)) {
+            check(false, name + ": " + why);
+            continue;
+        }
+        if (!tex)
+            tex = soft.create_texture(frame);
+        else
+            soft.update_texture(tex, frame);
+        soft.begin_frame(0xff000000u);
+        draw_film(soft, tex, FilmPlacement::Shifted);
+        soft.end_frame(&got);
+        dump_shots(name, got, want[i]);
+        const int off = permille_off(got, want[i], Rect{0, 0, 1024, 768});
+        std::printf("     p05-intro-%03d at %.2f s: %d permille\n", i, moments[i], off);
+        check(off <= kLimit, name + ": " + std::to_string(off) + " of 1000 pixels differ");
+    }
 }

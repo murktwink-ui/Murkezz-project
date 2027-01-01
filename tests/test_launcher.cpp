@@ -1,7 +1,9 @@
 // The launcher of this game (launcher/sacred.h; the window, the mod list and the zip install are tested in anvil):
-// every switch of app/*.cpp and every key of sacred.ini has a control, ini files of players keep working, the command
-// line arrives as the engine reads it, the try list and the engine's mod rules. All files lie in the temp folder.
-#include <windows.h>
+// every switch of app/*.cpp and every key of sacred.ini has a control or exception, ini files keep working, the command
+// line arrives as the engine reads it, and the engine's mod rules. All files lie in the temp folder.
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -18,6 +20,7 @@
 #include "mods/mod_set.h"
 #include "platform/os.h"
 #include "re/launcher/command.h"
+#include "re/launcher/standard.h"
 #include "re/launcher/system.h"
 #include "sacred.h"
 
@@ -28,8 +31,14 @@ namespace shell = sacred::launcher;
 
 namespace {
 
-std::string repo_dir() {
-    return core::join_path(core::executable_dir(), "..\\..");
+#ifdef _WIN32
+constexpr const char* kExe = ".exe";
+#else
+constexpr const char* kExe = "";
+#endif
+
+std::string repo_file(const std::string& name) {
+    return core::join_path(SACRED_SOURCE_DIR, name);
 }
 
 std::string read_text(const std::string& path) {
@@ -43,9 +52,9 @@ void write_text(const std::string& path, const std::string& text) {
 }
 
 void remove_tree(const std::string& dir) {
-    for (const std::string& name : core::list_dir(dir, true)) remove_tree(core::join_path(dir, name));
-    for (const std::string& name : core::list_dir(dir, false)) DeleteFileA(core::join_path(dir, name).c_str());
-    RemoveDirectoryA(dir.c_str());
+    for (const std::string& name : core::list_dir(dir, kOnlyFolders)) remove_tree(core::join_path(dir, name));
+    for (const std::string& name : core::list_dir(dir, kOnlyFiles)) re::remove_file(core::join_path(dir, name));
+    re::remove_dir(dir);
 }
 
 std::string temp_dir(const char* name) {
@@ -63,11 +72,6 @@ std::string joined(const std::vector<std::string>& list) {
 
 bool has(const std::vector<std::string>& list, const std::string& word) {
     return std::find(list.begin(), list.end(), word) != list.end();
-}
-
-std::string value_of(const std::vector<std::string>& args, const std::string& name) {
-    const auto at = std::find(args.begin(), args.end(), name);
-    return at == args.end() || at + 1 == args.end() ? std::string() : *(at + 1);
 }
 
 // The launcher without a window and without starting the engine.
@@ -112,15 +116,66 @@ std::set<std::string> switches_in(const std::string& source) {
 // Switches that a control covers in another form: the launcher writes the setting (-res and -skipintro would overrule
 // the original mode) or passes the folder itself.
 const std::pair<const char*, const char*> kAlias[] = {
-    {"-data", "game_dir"},        {"-mods", "mods_dir"},           {"-res", "resolution"},
+    {"-data", "game_dir"},        {"-mods", "mods_dir"},           {"-res", "window_size"},
     {"-fullscreen", "window"},    {"-exclusive", "window"},        {"-vsync", "vsync"},
     {"-renderer", "renderer"},    {"-original", "original_mode"},  {"-skipintro", "skip_intro"},
     {"-master", "master_server"}, {"-name", "player_name"},        {"-port", "net_port"},
-    {"-menukey", "menu_key"},     {"-loot-filter", "loot_filter"},
+    {"-menukey", "menu_key"},     {"-loot-filter", "loot_filter"}, {"-matchreport", "match_report"},
 };
-// Without a control, all reachable through "More switches": the preview views, another ini file for test runs and the
-// language of the in-game menu for pictures.
-const char* const kNoControl[] = {"-preview", "-ini", "-menulang"};
+// Developer switches remain available through anvil's -set pass-through, not as player-facing controls.
+const char* const kNoControl[] = {
+    "-preview",
+    "-ini",
+    "-menulang",
+    "-class",
+    "-uw",
+    "-load",
+    "-tp",
+    "-daytime",
+    "-weather",
+    "-host",
+    "-join",
+    "-session",
+    "-max-players",
+    "-difficulty",
+    "-bind",
+    "-cheat-kill",
+    "-cheat-god",
+    "-cheat-arts",
+    "-cheat-menu",
+    "-cheat-speed",
+    "-wear",
+    "-gold",
+    "-autosave-minutes",
+    "-mute",
+    "-turbo",
+    "-zoom",
+    "-no-logos",
+    "-no-intro",
+    "-look",
+    "-slots",
+    "-original-saves",
+    "-script",
+    "-script-input",
+    "-realtime",
+    "-shot",
+    "-shot-at",
+    "-quit",
+    "-background",
+    "-autopilot",
+    "-autopilot-seed",
+    "-autopilot-class",
+    "-autopilot-from",
+    "-routes",
+    "-autopilot-out",
+    "-showcase",
+    "-showcase-window",
+    "-showcase-speed",
+    "-showcase-sound",
+    "-showcase-hold",
+    "-showcase-nomusic",
+    "-showcase-record",
+};
 
 // A mod folder with something of every kind the engine compares.
 void write_mod(const std::string& mods, const std::string& folder, const std::string& name, const std::string& extra,
@@ -128,10 +183,10 @@ void write_mod(const std::string& mods, const std::string& folder, const std::st
     const std::string dir = core::join_path(mods, folder);
     write_text(core::join_path(dir, "mod.ini"), "[mod]\nname = " + name + "\nversion = 1.0\n" + extra);
     const std::vector<uint8_t> tga = encode_tga(Image(2, 2, 0xff112233u));
-    write_text(core::join_path(dir, "textures\\UI_MAIN_SKY.tga"), std::string(tga.begin(), tga.end()));
-    write_text(core::join_path(dir, "tables\\Weapon.csv"), "id,price\n7901," + value + "\n");
-    write_text(core::join_path(dir, "text\\us.txt"), "UI_OK=" + value + "\n");
-    write_text(core::join_path(dir, "netscript\\bin\\NetScript\\f.nsa"),
+    write_text(core::join_path(dir, "textures/UI_MAIN_SKY.tga"), std::string(tga.begin(), tga.end()));
+    write_text(core::join_path(dir, "tables/Weapon.csv"), "id,price\n7901," + value + "\n");
+    write_text(core::join_path(dir, "text/us.txt"), "UI_OK=" + value + "\n");
+    write_text(core::join_path(dir, "netscript/bin/NetScript/f.nsa"),
                "funktion \"Launcher_Test\"\n  IncVar 01:\"LauncherZaehler\" 0B:1\nende\n");
 }
 
@@ -143,40 +198,124 @@ bool wins(const std::vector<core::ModConflict>& list, const std::string& what, c
 
 }  // namespace
 
+struct SwitchAudit {
+    std::set<std::string> found;
+    std::vector<std::string> elsewhere;
+};
+
+static SwitchAudit audit_app_switches() {
+    SwitchAudit audit;
+    const std::regex indirect("arg_(value|flag)\\((?!\\\")|__argv|GetCommandLine");
+    for (const std::string& name : core::list_dir(repo_file("app"), kOnlyFiles)) {
+        if (name.size() < 4 || name.compare(name.size() - 4, 4, ".cpp") != 0 || name.compare(0, 8, "preview_") == 0)
+            continue;
+        const std::string source = read_text(repo_file("app/" + name));
+        for (const std::string& s : switches_in(source)) audit.found.insert(s);
+        if (name != "options.cpp" && std::regex_search(source, indirect)) audit.elsewhere.push_back(name);
+    }
+    return audit;
+}
+
+static bool switch_exception(const std::string& name) {
+    for (const auto& alias : kAlias)
+        if (name == alias.first) return true;
+    for (const char* excepted : kNoControl)
+        if (name == excepted) return true;
+    return false;
+}
+
+static std::vector<std::string> stale_launcher_switches(const core::Model& model, const std::set<std::string>& found) {
+    std::vector<std::string> stale;
+    for (const core::Control& control : model.controls())
+        if (control.has_arg && !control.arg.name.empty() && !found.count(control.arg.name))
+            stale.push_back(control.arg.name);
+    for (const auto& alias : kAlias)
+        if (!found.count(alias.first) || !model.find(alias.second)) stale.push_back(alias.first);
+    return stale;
+}
+
 SACRED_TEST(launcher_switches) {
     const std::string dir = temp_dir("sacred_launcher_switches");
     Rig rig(dir, {}, false);
-    std::set<std::string> found;
-    std::vector<std::string> elsewhere;
-    const std::regex indirect("arg_(value|flag)\\((?!\")|__argv|GetCommandLine");
-    for (const std::string& name : core::list_dir(core::join_path(repo_dir(), "app"), false)) {
-        if (name.size() < 4 || name.compare(name.size() - 4, 4, ".cpp") != 0 || name.compare(0, 8, "preview_") == 0)
-            continue;
-        const std::string source = read_text(core::join_path(repo_dir(), "app\\" + name));
-        for (const std::string& s : switches_in(source)) found.insert(s);
-        if (name != "options.cpp" && std::regex_search(source, indirect)) elsewhere.push_back(name);
-    }
-    check(found.size() >= 30, "switches found in app/*.cpp: " + std::to_string(found.size()));
-    check(elsewhere.empty(), "no switch is read past the pattern:" + joined(elsewhere));
-
+    const SwitchAudit audit = audit_app_switches();
+    check(audit.found.size() >= 30, "switches found in app/*.cpp: " + std::to_string(audit.found.size()));
+    check(audit.elsewhere.empty(), "no switch is read past the pattern:" + joined(audit.elsewhere));
     std::vector<std::string> names;
-    for (const std::string& s : found) {
-        bool other = false;
-        for (const auto& a : kAlias) other = other || s == a.first;
-        for (const char* n : kNoControl) other = other || s == n;
-        if (!other) names.push_back(s);
-    }
+    for (const std::string& name : audit.found)
+        if (!switch_exception(name)) names.push_back(name);
     const std::vector<std::string> missing = rig.launcher.model.uncovered_switches(names);
     check(missing.empty(), "every engine switch has a control, without:" + joined(missing));
     check(!rig.launcher.model.uncovered_switches({"-not-there"}).empty(), "the check notices a new switch");
-
-    std::vector<std::string> stale;
-    for (const core::Control& c : rig.launcher.model.controls())
-        if (c.has_arg && !c.arg.name.empty() && !found.count(c.arg.name)) stale.push_back(c.arg.name);
-    for (const auto& a : kAlias)
-        if (!found.count(a.first) || !rig.launcher.model.find(a.second)) stale.push_back(a.first);
+    check(re::launcher::standard_problems(rig.launcher.model).empty(), "standard launcher pages");
+    // Effects and voice mirror the original F10 sliders, whose documented scale is 0 to 125.
+    check(re::launcher::setting_problems(rig.launcher.model, {"sfx_volume", "voice_volume"}).empty(),
+          "shared launcher settings use the anvil keys and values");
+    const std::vector<std::string> stale = stale_launcher_switches(rig.launcher.model, audit.found);
     check(stale.empty(), "no control or alias for a switch the engine does not know:" + joined(stale));
     remove_tree(dir);
+}
+
+static bool setting_accepts(const std::string& key, const std::string& value) {
+    return shell::ini_value(parse_settings(key + " = " + value + "\n"), key) == value;
+}
+
+static bool choice_values_match(const core::Control& control, const std::string& key) {
+    for (const core::Choice& choice : control.choices)
+        if (!setting_accepts(key, choice.value)) return false;
+    return true;
+}
+
+static bool numeric_limits_match(const core::Control& control, const std::string& key) {
+    const long low = long(control.min), high = long(control.max);
+    return setting_accepts(key, std::to_string(low)) && setting_accepts(key, std::to_string(high)) &&
+           !setting_accepts(key, std::to_string(high + 1)) &&
+           (low == 0 || !setting_accepts(key, std::to_string(low - 1)));
+}
+
+static bool key_values_match(const core::Control& control, const std::string& key) {
+    for (const std::string& name : control.key_names)
+        if (!setting_accepts(key, name)) return false;
+    return true;
+}
+
+static bool values_match(const core::Control& control, const std::string& key) {
+    if (control.kind == core::Kind::Check) return setting_accepts(key, "0") && setting_accepts(key, "1");
+    if (control.kind == core::Kind::Choice && !control.editable) return choice_values_match(control, key);
+    if (control.kind == core::Kind::Number || control.kind == core::Kind::Slider)
+        return numeric_limits_match(control, key);
+    if (control.kind == core::Kind::Keys) return key_values_match(control, key);
+    return true;
+}
+
+static bool control_matches_settings(const core::Control& control, const std::set<std::string>& keys) {
+    if (control.ini.empty() || control.ini[0].ini != "game") return true;
+    const std::string& key = control.ini[0].key;
+    if (control.id == "window_size")
+        return keys.count("width") && keys.count("height") && control.ini.size() == 2 &&
+               control.ini[1].key == "height" && control.initial == "1280x720";
+    return keys.count(key) && control.initial == shell::ini_value(UiSettings{}, key) && values_match(control, key);
+}
+
+static bool reads_existing_settings(const core::Model& model) {
+    return model.value("window_size") == "2560x1080" && model.value("vsync") == "0" &&
+           model.value("ui_scale") == "1.25" && model.value("music_volume") == "33" &&
+           model.value("net_port") == "26180";
+}
+
+static bool ignores_old_developer_values(const core::Model& model) {
+    return model.value("close_on_play") == "0" && !model.find("class") && !model.find("uw") && !model.find("script") &&
+           !model.find("args");
+}
+
+static bool saved_engine_values_match(const UiSettings& settings) {
+    return settings.vsync && settings.music_volume == 70 && settings.width == 1920 && settings.quick_cast &&
+           settings.cheats && settings.keys.vk[size_t(KeyAction::Map)][0] == 0;
+}
+
+static bool preserved_file_content(const std::string& text) {
+    return text.find("# mine\n") == 0 && text.find("future_key = 7\n") != std::string::npos &&
+           text.find("width = 1920\n") != std::string::npos && text.find("height = 1080\n") != std::string::npos &&
+           text.find("resolution =") == std::string::npos;
 }
 
 SACRED_TEST(launcher_ini_keys) {
@@ -184,11 +323,12 @@ SACRED_TEST(launcher_ini_keys) {
     Rig rig(dir, {}, false);
     // Keys: what format_settings writes, and what settings.cpp reads.
     std::set<std::string> keys;
-    for (const auto& line : settings_lines(format_settings(UiSettings{}))) keys.insert(line.first);
-    const std::string source = read_text(core::join_path(repo_dir(), "engine\\ui\\settings.cpp"));
+    for (const auto& line : settings_values(UiSettings{})) keys.insert(line.first);
+    const std::string source = read_text(repo_file("engine/ui/settings.cpp"));
     const std::regex read("key == \"([a-z_0-9]+)\"|\\{\"([a-z_0-9]+)\",\\s*&GameOptions");
     for (std::sregex_iterator it(source.begin(), source.end(), read), end; it != end; ++it)
         keys.insert((*it)[1].matched ? (*it)[1].str() : (*it)[2].str());
+    keys.erase("resolution");  // old joined key, covered by window_size.formerly_joined
     check(keys.size() >= 70, "keys of sacred.ini found: " + std::to_string(keys.size()));
     std::vector<std::pair<std::string, std::string>> wanted;
     wanted.reserve(keys.size());
@@ -197,28 +337,8 @@ SACRED_TEST(launcher_ini_keys) {
     check(missing.empty(), "every key of sacred.ini has a control, without:" + joined(missing));
 
     std::vector<std::string> wrong;
-    for (const core::Control& c : rig.launcher.model.controls()) {
-        if (c.ini.empty() || c.ini[0].ini != "game") continue;
-        const std::string& key = c.ini[0].key;
-        const auto takes = [&key](const std::string& v) {
-            return shell::ini_value(parse_settings(key + " = " + v + "\n"), key) == v;
-        };
-        if (!keys.count(key) || c.initial != shell::ini_value(UiSettings{}, key)) wrong.push_back(key);
-        // Values and limits of the control are the engine's. A refused value leaves the default, so never ask for that.
-        if (c.kind == core::Kind::Check && !(takes("0") && takes("1"))) wrong.push_back(key);
-        if (c.kind == core::Kind::Choice && !c.editable)
-            for (const core::Choice& choice : c.choices)
-                if (!takes(choice.value)) wrong.push_back(key + "=" + choice.value);
-        if (c.kind == core::Kind::Number || c.kind == core::Kind::Slider) {
-            const long lo = long(c.min), hi = long(c.max);
-            if (!takes(std::to_string(lo)) || !takes(std::to_string(hi)) || takes(std::to_string(hi + 1)) ||
-                (lo > 0 && takes(std::to_string(lo - 1))))
-                wrong.push_back(key);
-        }
-        if (c.kind == core::Kind::Keys)
-            for (const std::string& name : c.key_names)
-                if (!takes(name)) wrong.push_back(key + "=" + name);
-    }
+    for (const core::Control& control : rig.launcher.model.controls())
+        if (!control_matches_settings(control, keys) && !control.ini.empty()) wrong.push_back(control.ini[0].key);
     check(wrong.empty(), "defaults, values and limits as the engine reads them:" + joined(wrong));
     check(core::ui::theme_problems(shell::theme()).empty(), "colours are readable");
     {
@@ -243,81 +363,75 @@ SACRED_TEST(launcher_ini_roundtrip) {
     {
         Rig rig(dir, {"-data", game_dir});
         core::Model& m = rig.launcher.model;
-        check(m.value("resolution") == "2560x1080" && m.value("vsync") == "0" && m.value("ui_scale") == "1.25",
-              "values of the file, also below a [section]");
-        check(m.value("music_volume") == "33", "the last line of a key wins, as in the engine");
-        check(m.value("net_port") == "26180", "a value the engine refuses shows the default");
-        check(m.value("close_on_play") == "0" && m.value("class") == "3" && m.value("uw") == "1" &&
-                  m.value("args") == "-preview menu" && m.value("script") == "C:\\x\\run.txt",
-              "launcher.ini of the old launcher is taken over");
-        check(rig.launcher.save() && read_text(ini) == hand, "saving without a change leaves sacred.ini as it is");
+        check(reads_existing_settings(m), "values of the file, also below a [section]");
+        check(ignores_old_developer_values(m), "developer switches from an older launcher are ignored");
+        check(rig.launcher.save() && read_text(ini).find("resolution =") == std::string::npos &&
+                  read_text(ini).find("width = 2560\n") != std::string::npos &&
+                  read_text(ini).find("height = 1080\n") != std::string::npos,
+              "saving an old joined size migrates it to width and height");
 
         m.set("vsync", "1");
         m.set("music_volume", "70");
-        m.set("resolution", "1920 x 1080");
+        m.set("window_size", "1920 x 1080");
         m.set("key_map", "");
         m.set("quick_cast", "1");
+        m.set("cheats", "1");
         check(rig.launcher.save(), "saved");
         UiSettings after;
         load_settings(ini, &after);
-        check(after.vsync && after.music_volume == 70 && after.width == 1920 && after.quick_cast &&
-                  after.keys.vk[size_t(KeyAction::Map)][0] == 0,
-              "the engine reads the new values, a cleared key stays free");
+        check(saved_engine_values_match(after), "the engine reads the new values, a cleared key stays free");
         const std::string text = read_text(ini);
-        check(text.find("# mine\n") == 0 && text.find("future_key = 7\n") != std::string::npos &&
-                  text.find("resolution = 1920x1080\n") != std::string::npos,
-              "comments and unknown keys stay");
+        check(preserved_file_content(text), "comments and unknown keys stay");
     }
     Rig again(dir, {"-data", game_dir});
     check(again.launcher.model.value("music_volume") == "70" && again.launcher.model.value("key_map") == "none" &&
-              again.launcher.model.value("class") == "3",
-          "a second start reads what was saved");
+              again.launcher.model.value("cheats") == "1" && !again.launcher.model.find("class"),
+          "a second start reads saved settings and ignores removed controls");
+    remove_tree(dir);
+}
+
+// The launcher inside a macOS app writes where the engine of the app reads, never into the bundle.
+SACRED_TEST(launcher_app_bundle) {
+    const std::string dir = temp_dir("sacred_launcher_bundle");
+    const std::string bundle = core::join_path(dir, "Sacred Gold.app/Contents/MacOS");
+    core::make_dirs(bundle);
+    core::make_dirs(core::join_path(dir, "PAK"));
+    write_text(core::join_path(dir, "PAK/texture.pak"), "game data beside the app");
+    Rig rig(bundle, {});
+    core::Model& m = rig.launcher.model;
+    m.set("skip_intro", m.value("skip_intro") == "1" ? "0" : "1");
+    check(rig.launcher.save(), "saved");
+    check(file_exists(core::join_path(dir, "sacred.ini")) && !file_exists(core::join_path(bundle, "sacred.ini")),
+          "sacred.ini lies beside the app, not in it");
+    check(core::list_dir(bundle, kOnlyFiles).empty() && core::list_dir(bundle, kOnlyFolders).empty(),
+          "nothing was written into the bundle");
     remove_tree(dir);
 }
 
 SACRED_TEST_DATA(launcher_command_line) {
     const std::string dir = temp_dir("sacred_launcher_args");
-    write_text(core::join_path(dir, "re-sacredgold.exe"), "x");
+    write_text(core::join_path(dir, std::string("re-sacredgold") + kExe), "x");
     Rig rig(dir, {"-data", game_dir});
     core::Model& m = rig.launcher.model;
     std::vector<std::string> args = rig.launcher.arguments();
     check(args == std::vector<std::string>({"-data", game_dir, "-mods", core::join_path(dir, "mods")}),
           "nothing set: only the folders:" + joined(args));
 
-    check(m.find("class")->choices.size() == 9 && m.find("class")->choices.back().value == "9" &&
-              m.find("autopilot-class")->choices.size() == 8 &&
-              m.find("autopilot-class")->choices.front().value.empty(),
-          "the hero lists: main menu or Seraphim first, then every class");
-
-    for (const auto& pair : std::vector<std::pair<std::string, std::string>>{{"class", "2"},
-                                                                             {"tp", "3000, 2900"},
-                                                                             {"zoom", "1.5"},
-                                                                             {"no-logos", "1"},
-                                                                             {"cheat-god", "1"},
-                                                                             {"script", "C:\\Test Ordner\\run.txt"},
-                                                                             {"session", "Round \\"},
-                                                                             {"args", "-sector 1,2"},
-                                                                             {"showcase-speed", "2.9"},
-                                                                             {"background", "1"}})
+    for (const auto& pair : std::vector<std::pair<std::string, std::string>>{
+             {"window_size", "1920x1080"}, {"cheats", "1"}, {"net_port", "26000"}, {"mods_dir", "mods-test"}})
         m.set(pair.first, pair.second);
     args = core::split_command_line(core::join_command_line(rig.launcher.arguments()));
-    check(value_of(args, "-class") == "2" && value_of(args, "-tp") == "3000,2900" && value_of(args, "-zoom") == "1.5" &&
-              has(args, "-no-logos") && has(args, "-cheat-god") &&
-              value_of(args, "-script") == "@C:\\Test Ordner\\run.txt" && value_of(args, "-session") == "Round \\" &&
-              value_of(args, "-sector") == "1,2" && value_of(args, "-showcase-speed") == "2.9",
-          "switches arrive as typed:" + joined(args));
-    check(std::count(args.begin(), args.end(), "-showcase-speed") == 1, "the speed is passed once");
-    check(!has(args, "-background"), "no background run without an end");
-    m.set("quit", "30");
-    check(has(rig.launcher.arguments(), "-background"), "with \"Quit after\" the background run is passed");
+    check(!has(args, "-res") && !has(args, "-port") && has(args, "-mods"),
+          "player settings stay in sacred.ini:" + joined(args));
+    check(m.value("cheats") == "1", "the Cheats control stores the shared setting");
 
     m.set("original_mode", "1");
     args = rig.launcher.arguments();
-    check(!has(args, "-zoom") && !has(args, "-no-logos") && !has(args, "-cheat-god") && value_of(args, "-class") == "2",
-          "original mode drops what would change the original:" + joined(args));
+    check(!has(args, "-res") && !has(args, "-port"),
+          "original mode drops settings that change the original:" + joined(args));
 
-    for (const char* bad : {"tp=1", "tp=a,b", "resolution=100x100", "resolution=abc", "showcase-speed=fast",
-                            "session=a\"b", "player_name=a#b", "master_server=a b", "loot_hide_types=nothing"}) {
+    for (const char* bad : {"window_size=100x100", "window_size=abc", "player_name=a#b", "master_server=a b",
+                            "loot_hide_types=nothing"}) {
         const std::string pair = bad;
         const size_t eq = pair.find('=');
         const std::string before = m.value(pair.substr(0, eq));
@@ -327,49 +441,10 @@ SACRED_TEST_DATA(launcher_command_line) {
     }
 
     m.set("original_mode", "0");
-    check(rig.launcher.play() && has(rig.launcher.started, "-class"), "Play starts the engine with the switches");
+    check(rig.launcher.play() && !has(rig.launcher.started, "-res"), "Play starts the engine with sacred.ini settings");
     Rig later(dir, {"-data", game_dir});
-    check(later.launcher.model.value("class") == "2" && later.launcher.model.value("quit").empty() &&
-              later.launcher.model.value("background") != "1",
-          "switches are remembered, one time switches are not");
-    remove_tree(dir);
-}
-
-SACRED_TEST_DATA(launcher_try_list) {
-    const std::vector<shell::TryPlace> list =
-        shell::parse_try_list(read_text(core::join_path(repo_dir(), "tools\\try.txt")));
-    check(list.size() >= 5, "places in tools/try.txt: " + std::to_string(list.size()));
-    const std::string dir = temp_dir("sacred_launcher_try");
-    write_text(core::join_path(dir, "re-sacredgold.exe"), "x");
-    write_text(core::join_path(dir, "try.txt"), "# x\n a | Text |-tp 1,2| key i; key l \nbroken\na|Other|-class 3|\n");
-    Rig rig(dir, {"-data", game_dir});
-    std::set<std::string> known;
-    for (const core::Control& c : rig.launcher.model.controls())
-        if (c.has_arg) known.insert(c.arg.name);
-    for (const auto& a : kAlias) known.insert(a.first);
-    for (const shell::TryPlace& p : list)
-        for (const std::string& a : core::split_command_line(p.args))
-            if (a.size() > 1 && a[0] == '-' && !std::isdigit(static_cast<unsigned char>(a[1])))
-                check(known.count(a) > 0, p.name + ": unknown switch " + a);
-
-    core::Model& m = rig.launcher.model;
-    check(m.find("try") && m.find("try")->choices.size() == 2 && m.value("try_text") == "Text",
-          "two places, the broken line is skipped");
-    m.set("cheat-kill", "1");
-    m.set("mute", "1");
-    core::Progress quiet;
-    rig.launcher.press("try_it", quiet);
-    const std::vector<std::string>& args = rig.launcher.started;
-    check(value_of(args, "-class") == "1" && value_of(args, "-tp") == "1,2" && has(args, "-script-input") &&
-              value_of(args, "-script").find("; key i; key l") != std::string::npos && has(args, "-cheat-kill") &&
-              !has(args, "-mute"),
-          "Try it: the place, the ticked cheats and nothing else:" + joined(args));
-    rig.launcher.set("try", "1");
-    check(m.value("try_text") == "Other", "the text follows the chosen place");
-    rig.launcher.press("try_it", quiet);
-    check(value_of(rig.launcher.started, "-class") == "3" &&
-              std::count(rig.launcher.started.begin(), rig.launcher.started.end(), "-class") == 1,
-          "a place with its own class");
+    check(later.launcher.model.value("window_size") == "1920x1080" && later.launcher.model.value("cheats") == "1",
+          "settings are remembered");
     remove_tree(dir);
 }
 
@@ -378,10 +453,10 @@ SACRED_TEST(launcher_mod_rules) {
     const std::string dir = temp_dir("sacred_launcher_mods");
     const std::string mods = core::join_path(dir, "mods");
     write_mod(mods, "one", "Mod One", "", "100");
-    write_mod(mods, "two", "Mod Two", "", "200");
+    write_mod(mods, "два", "Mod Two", "", "200");
     write_mod(mods, "future", "Mod Future", "min_engine = 99.0\n", "300");
     write_mod(mods, "needy", "Mod Needy", "requires = missing_mod\n", "400");
-    write_text(core::join_path(mods, "load_order.txt"), "one\ntwo\nfuture\nneedy\n");
+    write_text(core::join_path(mods, "load_order.txt"), "one\nдва\nfuture\nneedy\n");
     Rig rig(dir, {"-data", game_dir});
     std::vector<core::ModConflict> c = rig.launcher.conflicts();
     check(wins(c, "textures/UI_MAIN_SKY", "Mod One") && wins(c, "tables/weapon 7901.price", "Mod One") &&
@@ -401,26 +476,33 @@ SACRED_TEST(launcher_mod_rules) {
 
 // The built program itself, unattended: it reads and writes the files and writes the engine's command line.
 SACRED_TEST(launcher_program) {
-    const std::string built = core::join_path(core::executable_dir(), "re-sacredgold-launcher.exe");
-    check(core::file_exists(built), "the launcher lies beside sacred_test.exe (tools/build.ps1)");
+    const std::string program = std::string("re-sacredgold-launcher") + kExe;
+    const std::string built = core::join_path(core::executable_dir(), program);
+    check(core::file_exists(built), "the launcher lies beside sacred_test (CMAKE_RUNTIME_OUTPUT_DIRECTORY)");
     if (!core::file_exists(built)) return;
-    const std::string dir = temp_dir("sacred_launcher_program");
-    const std::string exe = core::join_path(dir, "re-sacredgold-launcher.exe"), ini = core::join_path(dir, "other.ini"),
+    const std::string dir = temp_dir("sacred_launcher Программа");
+    const std::string exe = core::join_path(dir, program), ini = core::join_path(dir, "other.ini"),
                       dump = core::join_path(dir, "args.txt"), shot = core::join_path(dir, "shot.png");
-    CopyFileA(built.c_str(), exe.c_str(), FALSE);
+    check(re::copy_file(built, exe, kReplaceExisting), "copied into a folder of its own");
+#ifndef _WIN32
+    check(::chmod(exe.c_str(), 0755) == 0, "executable");  // re::copy_file writes a plain file
+#endif
     write_text(ini, "music_volume = 12\n");
     core::Run run;
     run.exe = exe;
     run.args = {"-background", "-data", game_dir, "-ini",  ini,  "-set",  "vsync=0", "-set",
-                "class=4",     "-tab",  "mods",   "-shot", shot, "-save", "-dump",   dump};
+                "-class=4",    "-tab",  "mods",   "-shot", shot, "-save", "-dump",   dump};
+    run.args.insert(run.args.end(), {"-set", "-original-saves=" + dir});
     run.dir = dir;
     run.wait = true;
-    run.timeout_ms = 5 * 60 * 1000;  // generous: tools/check.ps1 runs below normal priority
+    run.timeout_ms = 5 * 60 * 1000;  // generous: tools/check.py runs below normal priority
     const core::RunResult result = core::run(run);
     check(result.started && !result.timed_out && result.exit_code == 0,
           "the launcher ends with 0: " + std::to_string(result.exit_code) + " " + result.error);
     const std::string args = read_text(dump), text = read_text(ini);
     check(args.find("-class 4") != std::string::npos && args.find("-data ") == 0, "command line: " + args);
+    check(args.find("-original-saves") != std::string::npos && args.find("Программа") != std::string::npos,
+          "a folder outside the code page reaches the command line");
     check(text.find("music_volume = 12") != std::string::npos && text.find("vsync = 0") != std::string::npos,
           "the named ini is read and written: " + text);
     check(!core::file_exists(core::join_path(dir, "sacred.ini")) &&

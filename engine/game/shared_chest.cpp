@@ -9,6 +9,7 @@
 
 #include "core/file.h"
 #include "game/save_io.h"
+#include "re/inflate.h"
 
 namespace sacred::game {
 namespace {
@@ -26,15 +27,7 @@ constexpr size_t kCrcBytes = 4;
 // Die Dateien neben der Datei dürfen die Truhe nie halb zurücklassen: Hilfsdatei, dann umbenennen. WRITE_THROUGH:
 // erst zurück, wenn die Umbenennung auf der Platte steht (wie SaveStore::write).
 bool write_atomic(const std::string& path, const std::vector<uint8_t>& bytes) {
-    try {
-        const std::string tmp = path + ".tmp";
-        write_file(tmp, bytes);
-        if (replace_file(tmp, path)) return true;
-        remove_file(tmp);
-        return false;
-    } catch (const std::exception&) {
-        return false;
-    }
+    return re::write_file(path, bytes);
 }
 
 }  // namespace
@@ -103,7 +96,7 @@ std::vector<uint8_t> SharedChest::encode() const {
         write_item(w, it);
     }
     std::vector<uint8_t> out = w.take();
-    const uint32_t crc = save_crc32(out.data(), out.size());
+    const uint32_t crc = re::crc32(out.data(), out.size());
     SaveWriter tail;
     tail.u32(crc);
     out.insert(out.end(), tail.data().begin(), tail.data().end());
@@ -114,7 +107,7 @@ bool SharedChest::decode(ByteView data, std::string* error) {
     try {
         if (data.size < kHeadBytes + kCrcBytes) bad("Datei der gemeinsamen Truhe ist abgeschnitten");
         SaveReader tail(data.sub(data.size - kCrcBytes, kCrcBytes));
-        if (tail.u32() != save_crc32(data.data, data.size - kCrcBytes))
+        if (tail.u32() != re::crc32(data.data, data.size - kCrcBytes))
             bad("Prüfsumme der gemeinsamen Truhe stimmt nicht");
         SaveReader r(data.sub(0, data.size - kCrcBytes));
         if (r.u32() != kMagic) bad("Das ist keine Datei der gemeinsamen Truhe");
@@ -160,7 +153,7 @@ bool SharedChest::load(const std::string& path, std::string* error) {
     }
     // Nie über eine Datei schreiben, die nicht lesbar ist: zur Seite legen, damit nichts verloren geht.
     const std::string aside = path + ".defekt";
-    replace_file(path, aside);
+    re::replace_file(path, aside);
     *this = SharedChest();
     if (error) *error = why;
     return false;

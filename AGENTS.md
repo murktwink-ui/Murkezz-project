@@ -1,6 +1,6 @@
 # For coding agents
 
-re-sacredgold is a new engine in C++17 for Sacred Gold (2004/2005, Sacred plus the Underworld add-on, patch level 2.28). It reads the data files of the player's own copy and has to behave like the original game. It runs on Windows XP and modern Windows, with CMake, Visual Studio 2022, toolset v141_xp and a static runtime. On top of the original it gets an installer, a modern resolution mode (any resolution, widescreen, 4K) and mod support. People read [CONTRIBUTING.md](CONTRIBUTING.md); this file is the short version for you, plus what you would otherwise search for.
+re-sacredgold is an unofficial fan-made engine for Sacred Gold (2004/2005, Sacred plus the Underworld add-on, patch level 2.28), written from scratch in C++17. It reads the data files of the player's own copy and has to behave like the original game. It runs on Windows XP and modern Windows, with CMake, Visual Studio 2022, toolset v141_xp and a static runtime. On top of the original it gets an installer, a modern resolution mode (any resolution, widescreen, 4K) and mod support. People read [CONTRIBUTING.md](CONTRIBUTING.md); this file is the short version for you, plus what you would otherwise search for.
 
 The reference is the GOG `Sacred.exe` 2.28, md5 `b35c68aa71b2df1f99ba7e8232fb1013`, PE timestamp `0x452F85C7`, without copy protection ([docs/exe.md](docs/exe.md)). The original program is only a source of knowledge about behaviour and formulas (read in Ghidra): no code from it, no hooks, no original DLLs in the engine.
 
@@ -19,10 +19,11 @@ The reference is the GOG `Sacred.exe` 2.28, md5 `b35c68aa71b2df1f99ba7e8232fb101
 
 | Command | What it does |
 |---|---|
-| `pwsh -File tools/build.ps1 [-NoTest]` | builds `sacred.exe` and `sacred_test.exe` into `.local/bin` and runs the tests against `.local/game`; a linked work tree uses the game data of the main one |
+| `uv run --no-project python -I tools/build.py [--no-test]` | builds `sacred.exe` and `sacred_test.exe` into `.local/bin` and runs the tests against `.local/game`; a linked work tree uses the game data of the main one |
 | `.local/bin/sacred_test.exe <game folder> [filter]` | one group of tests |
+| `uv run --no-project python -I tools/affected.py [--run]` | lists the cases your change can break, each with its reason; `--run` builds and runs them (`--explain <case>`, `--full`; how it chooses: the head of [tools/affected.py](tools/affected.py)) |
 | `.local/bin/sacred.exe -shot <file.bmp> -shot-at <s>` | takes a picture and ends |
-| `pwsh -File tools/check.ps1` | format, lint of the changed files, tests with AddressSanitizer |
+| `uv run --no-project python -I tools/check.py` | format, lint of the changed files, tests with AddressSanitizer |
 | `uv run --no-project python -I tools/check_files.py` | refuses game files, programs and decompiled code |
 
 Game data: your user's own GOG installation 2.28, unpacked with `innoextract` into `.local/game` (ignored by git). Tests that need it skip themselves without it, so "passed" with many skipped cases says little: report the number of skipped cases. Details and macOS/Linux: [docs/building.md](docs/building.md).
@@ -31,22 +32,22 @@ Run Python only as `uv run --no-project python -I <tool>`.
 
 ## Where things are
 
-[docs/architecture.md](docs/architecture.md) has the layers and the folders, the plan and the state are in [docs/xp-build.md](docs/xp-build.md), what works and what is missing in [docs/progress.md](docs/progress.md), one file per subsystem in `docs/module-*.md` (German), the index in [docs/README.md](docs/README.md). Sources from other projects are cloned below `_extern/` (ignored by git), read only.
+[docs/architecture.md](docs/architecture.md) has the layers and the folders, the work order of the opening slice is [docs/plan.md](docs/plan.md), [docs/xp-build.md](docs/xp-build.md) lists the foundations, what works and what is missing in [docs/progress.md](docs/progress.md), one file per subsystem in `docs/module-*.md` (German), the index in [docs/README.md](docs/README.md). Sources from other projects are cloned below `_extern/` (ignored by git), read only.
 
 | Tool | For |
 |---|---|
-| `tools/autopilot.ps1` | plays the game from the start with mouse and keys only ([docs/durchspielen.md](docs/durchspielen.md)); `-From <section>` starts from a snapshot |
+| `tools/autopilot.py` | plays the game from the start with mouse and keys only ([docs/durchspielen.md](docs/durchspielen.md)); `--from <section>` starts from a snapshot |
 | `tools/progress.py --record` / `--check` | takes the last full test run into `progress/results.json` / checks the chart, `docs/progress.md` and the block in the README (pre-push and CI) |
 | `tools/shots.py` | takes the gallery again, list in `docs/images/shots.txt`; `--check` is run before a push and in CI |
 | `tools/sauber.py [--gate\|--update]` | layers, duplicates, file size, names and complexity. `--gate` runs before a push and fails when a file gets worse than `.sauber-basis.json` or a new file has findings; it compares with `origin/master`, checks a changed header through the `.cpp` that include it, and stops at a file only the other platform compiles (check it there, then name it in `SAUBER_CHECKED_ELSEWHERE`); after removing findings run `--update` and commit the baseline. Not in CI |
-| `tools/anvil_bump.py --to latest --cmd "pwsh -File tools/build.ps1"` | moves the fixed tag of [anvil](https://github.com/maluramichael/anvil) (log, test frame, Lua host, menu, lobby core), which CMake fetches. The container of the master server clones the same tag (`master_server/Dockerfile`, build context `master_server engine/net CMakeLists.txt`) |
-| `tools/oracle/native/` | runs the original on an invisible desktop, silent, with time and memory limits, as the oracle: `pwsh -File tools/oracle/native/build.ps1`, then `uv run --no-project python -I tools/oracle/native/run.py <throwaway copy> <output> --from <GOG installation> --scenario <file>`. `hook.dll` saves pictures and calls functions of the game (commands in `hook.cpp`). Example `7622-*.txt`, result in [docs/abweichungen.md](docs/abweichungen.md) section 5; checkpoints in [docs/slice.md](docs/slice.md) |
+| `tools/anvil_bump.py --to latest --cmd "uv run --no-project python -I tools/build.py"` | moves the fixed tag of [anvil](https://github.com/maluramichael/anvil) (log, test frame, Lua host, menu, lobby core), which CMake fetches. The container of the master server clones the same tag (`master_server/Dockerfile`, build context `master_server engine/net CMakeLists.txt`) |
+| `tools/oracle/native/` | runs the original on an invisible desktop, silent, with time and memory limits, as the oracle: `uv run --no-project python -I tools/oracle/native/build.py`, then `uv run --no-project python -I tools/oracle/native/run.py <throwaway copy> <output> --from <GOG installation> --scenario <file>`. `hook.dll` saves pictures and calls functions of the game (commands in `hook.cpp`). Example `7622-*.txt`, result in [docs/abweichungen.md](docs/abweichungen.md) section 5; checkpoints in [docs/slice.md](docs/slice.md) |
 
 Hooks and `re-history` are in `.githooks/`.
 
 ## Code quality
 
-Write simple, direct code that reads from top to bottom, and leave every place you work in a little cleaner than you found it. Read these two before larger work, they hold for all our game rebuilds: [50 C++ mistakes and how to avoid them](https://github.com/maluramichael/anvil/blob/master/docs/cpp-rules.md) and [clean code](https://github.com/maluramichael/anvil/blob/master/docs/clean-code.md) (structure, managers, ECS, call chains, comments). What this file says about this project goes first.
+Write simple, direct code that reads from top to bottom, and leave every place you work in a little cleaner than you found it. Read these two before larger work, they hold for all our game engines: [50 C++ mistakes and how to avoid them](https://github.com/maluramichael/anvil/blob/master/docs/cpp-rules.md) and [clean code](https://github.com/maluramichael/anvil/blob/master/docs/clean-code.md) (structure, managers, ECS, call chains, comments). What this file says about this project goes first.
 
 - Search before you write: use or extend the helper that exists. The same logic or value in two places becomes one, when both change for the same reason.
 - Do not let huge files and functions grow. Put new code into a file of its own and move out the part you work on, by topic.
@@ -63,7 +64,7 @@ Write simple, direct code that reads from top to bottom, and leave every place y
 
 - The original behaviour is the default or stays selectable. An improvement is an option.
 - Keep `README.md` and `docs/images/` current with what the engine does.
-- A new switch or setting gets its control in `launcher/controls.cpp` in the same commit.
+- Every player setting gets a launcher control. Developer switches stay available through the launcher's `-set -<switch>=<value>` pass-through and are listed in `kNoControl` in `tests/test_launcher.cpp`.
 - Results per subsystem go into Markdown in `docs/`, every statement with address and evidence, without em dashes. Older notes are in German; new text is in English.
 - `symbols.txt`: one line per symbol, `Name 0xADDRESS f|l` (f function, l place or variable), format as in re-nfsu.
 - Windows XP has to keep working: 32 bit, no newer imports.

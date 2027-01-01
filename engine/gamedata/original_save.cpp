@@ -21,6 +21,7 @@ constexpr uint32_t kSecCursor = 0x98;
 constexpr uint32_t kSecObjects = 0xA0;
 constexpr uint32_t kSecQuests = 0xA1;
 constexpr uint32_t kSecSummary = 0xC3;
+constexpr uint32_t kSecStatistics = 0x9B;
 
 constexpr uint32_t kHeaderMarker = 0xBAADF00Du;
 constexpr uint32_t kRecordMarker = 0xBAADBEEFu;  // vor jedem Objekt (0x602300)
@@ -508,6 +509,21 @@ bool read_variables(ByteView v, size_t at, OriginalQuestState& q) {
     return true;
 }
 
+// u32 key, then experience, gold and level, each xor the key, 512 words the loader skips, kHeroCheckEnd
+// (0x467246 to 0x4672EF). It stands behind tables this reader does not walk, so it is searched from the end.
+void read_hero_check(ByteView v, OriginalQuestState& q) {
+    constexpr uint32_t kHeroCheckKey = 0xEFEFEFEFu, kHeroCheckEnd = 0xD00FD00Fu;
+    constexpr size_t kEnd = 16 + 4 * 512;
+    if (v.size < kEnd + 4) return;
+    for (size_t p = v.size - kEnd - 4; p > 0; --p) {
+        if (v.read<uint32_t>(p) != kHeroCheckKey || v.read<uint32_t>(p + kEnd) != kHeroCheckEnd) continue;
+        const auto word = [&](size_t at) { return v.read<uint32_t>(p + at) ^ kHeroCheckKey; };
+        q.hero_check = OriginalQuestState::HeroCheck{word(4), word(8), word(12)};
+        q.hero_check_at = p;
+        return;
+    }
+}
+
 }  // namespace
 
 OriginalQuestState read_original_quest_state(ByteView v) {
@@ -535,6 +551,7 @@ OriginalQuestState read_original_quest_state(ByteView v) {
     q.function_count = nf;
     q.functions_at = functions;
     q.quests_at = quests;
+    read_hero_check(v, q);
     for (uint32_t i = 0; i < nf; ++i) {
         const size_t r = functions + 84 * size_t(i);
         if (v.read<uint32_t>(r + 80)) q.done.push_back({i, v.read_string(r, 64)});
@@ -545,6 +562,12 @@ OriginalQuestState read_original_quest_state(ByteView v) {
         q.quests.push_back({v.read<uint32_t>(r), v.read<uint32_t>(r + 0x120)});
     }
     return q;
+}
+
+// The statistics (0x424E10) begin with the 16 latest kills, records of 0x24 bytes, the newest last.
+static LastFoe read_last_foe(ByteView statistics) {
+    constexpr size_t kNewest = 15 * 0x24;
+    return {statistics.read<uint32_t>(kNewest), statistics.read<uint16_t>(kNewest + 0x1E)};
 }
 
 OriginalSaveInfo read_original_save_info(ByteView file) {
@@ -569,6 +592,12 @@ OriginalSave read_original_save(ByteView file) {
         }
     }
     if (!s.world.valid) s.notes.push_back("Welt nicht gelesen");
+    try {
+        const std::vector<uint8_t> statistics = section(file, dir, kSecStatistics);
+        s.hero.last_foe = read_last_foe(view(statistics));
+    } catch (const std::exception& e) {
+        s.notes.push_back(std::string("statistics: ") + e.what());
+    }
     try {
         const std::vector<uint8_t> quests = section(file, dir, kSecQuests);
         s.quests = read_original_quest_state(view(quests));

@@ -28,6 +28,9 @@ bool roll_hit(Random& r, float chance);
 // Chance im Fenster der Werte in Prozent: floor(min(100, 100 h)).
 int hit_chance_percent(float attack, float defense);
 
+// The defence of a creature as the statistics keep it at its death (0x56AA90 with the factors of a boss or champion).
+float creature_defense(const Balance& b, const CombatBlock& creature, Difficulty d);
+
 // Schaden nach Widerstand: d^2 / (d + r) bei k = 1, allgemein mit dem Exponenten.
 float damage_after_resistance(float damage, float resistance, float exponent = 1.0f);
 
@@ -74,6 +77,7 @@ struct StrikeContext {
     bool attacker_weapon = false;     // Waffe als Gegenstand (Kategorie 5): Wurf der Betäubung 862 nach dem Treffer
     bool spell = false;               // Zauber: MagieAll statt WaffenAll
     bool no_roll = false;             // lands without the roll of a hit (the flyer's blows of 1083, 0x56B130 kind 2)
+    int survival_minutes = 0;         // of the player who strikes: more damage (survival_damage_factor)
     PerKind fixed_damage{};           // feste Schäden (Summe > 0): kein Trefferwurf
 };
 
@@ -96,6 +100,10 @@ struct StrikeResult {
 // Ereignisfaktor, mindestens 1.
 StrikeResult resolve_strike(const Balance& b, Random& r, const CombatBlock& attacker, const CombatBlock& defender,
                             const StrikeContext& ctx);
+
+// What a player's rolled or fixed damage is multiplied with after m minutes in combat stance since his last death:
+// 1 + LongivityCombatFactor times the curve of the survival bonus (0x56A50F..0x56A640, 0x56C1B2..0x56C303).
+float survival_damage_factor(const Balance& b, int minutes);
 
 // ---- Wirkungen -------------------------------------------------------------------------------------------
 // Chance seltener Wirkungen (0x5F23A0): (1 - a / (b + v)) 100 + 0,5, 0 bei v <= 2^-23, in 0..c; Wurf rand() % 101.

@@ -7,7 +7,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -19,17 +18,17 @@
 #include "flow/showcase.h"
 #include "game/game.h"
 #include "game/session.h"
+#include "interact/interaction.h"
 #include "platform/window.h"
+#include "playthrough_routes.h"
+#include "re/launcher/system.h"
 
 using namespace sacred;
 using namespace sacred::flow;
 using sacred::test::check;
+using sacred::test::route_dir;
 
 namespace {
-
-std::string route_dir() {
-    return std::string(SACRED_SOURCE_DIR) + "/tests/playthrough";
-}
 
 bool rejects(const std::string& line) {
     try {
@@ -177,7 +176,7 @@ SACRED_TEST(autopilot_await_movie_counts_the_step_before) {
 namespace {
 
 // A session without the scripts' figures: a click walks as in the game shell, the camera follows the hero.
-struct WalkView final : AutopilotView {
+struct WalkView : AutopilotView {
     game::GameSession& s;
     game::View view;
     std::vector<scene::ActorHit> none;
@@ -276,6 +275,43 @@ SACRED_TEST_DATA(autopilot_gate_reaches_one_cell) {
     }
 }
 
+// The way out of the arena (klasse2/03_garnison): treppe.bin sends every click around the entrance to 3781,333, and the
+// script lays the trigger area only when the agent gets there. A hero who was faster stands on the cell already and has
+// to walk in again (SAC-6297).
+SACRED_TEST_DATA(autopilot_gate_walks_in_again) {
+    const Vfs vfs(game_dir, "");
+    game::SessionConfig cfg;
+    cfg.hero.hero_class = 2;
+    cfg.exe_path_search = true;
+    cfg.sector_functions = false;
+    game::GameSession s(vfs, cfg);
+    interact::Interaction in(s);
+    s.load_all();
+    const game::CellPos entrance{3781, 333, 0};
+    constexpr double kStep = 1.0 / 60.0;
+    game::Game& g = s.game();
+    s.terrain().set_door_query(nullptr);  // the grating of the arena, open since quest 10
+    g.place_hero({3796, 353, 0});
+    WalkView v(s);
+    Autopilot pilot({parse_route("probe", "limit 100\ngate 3778 328 0 0\n")}, "", [](const std::string&) {});
+    bool left = false;
+    int entries = 0;
+    for (int i = 0; i < 60 * 60 && entries < 2; ++i) {
+        v.view.center_on_units(g.hero().x, g.hero().y);
+        const ScriptFrame f = pilot.frame(v);
+        game::CellPos c;
+        if (f.left && !left && game::screen_to_cell(s.terrain(), v.view, f.mouse_x, f.mouse_y, g.hero().floor, c)) {
+            game::WayPoint to;
+            game::click_point(v.view, f.mouse_x, f.mouse_y, c, to.x, to.y);
+            in.click_cell(c, &to);
+        }
+        left = f.left;
+        g.update(kStep);
+        for (const game::CellPos& at : g.take_entered_cells()) entries += at.x == entrance.x && at.y == entrance.y;
+    }
+    check(entries == 2, "he walks onto the entrance a second time, entries: " + std::to_string(entries));
+}
+
 // The portal beside the plinth of 41_herz took him up while he still waited, and the hunt below never ended (SAC-6342).
 SACRED_TEST(autopilot_gate_taken_early) {
     const game::CellPos plinth{6051, 2515, 0}, palace{2348, 1943, 0}, elsewhere{2384, 2037, 0};
@@ -290,6 +326,10 @@ SACRED_TEST(autopilot_gate_taken_early) {
     check(lands_on("wait 10\nexpect quest 74 open\n" + gate, plinth, palace) == 0, "a check is never left out");
     check(lands_on("wait 10\ngate 10 10 900 900\n" + gate, plinth, palace) == 0, "only the next gate counts");
     check(lands_on("wait 10\n", plinth, palace) == 0, "no gate left");
+    // The way out of 32_erde: he stepped on the portal during the march to it, and a fight drew him from the one back.
+    const RouteSection to_gate = parse_route("probe", "march 4595 985 3\nshot a\ngate 4596 984 3176 1145\n");
+    check(only_leads_to(to_gate, 0, 2), "a march and a picture only lead to the gate");
+    check(!only_leads_to(parse_route("probe", route), 0, 5), "a hunt before the gate is left to do");
 }
 
 SACRED_TEST_DATA(autopilot_goes_on_behind_a_gate) {
@@ -309,6 +349,117 @@ SACRED_TEST_DATA(autopilot_goes_on_behind_a_gate) {
         pilot.frame(v);
     }
     check(pilot.result() == AutopilotResult::Done, "the portal took him during the wait: the hunt is left out");
+}
+
+namespace {
+
+// A switch beside the hero, and before it, when there is one, a sleeping foe whose picture takes every click.
+struct SwitchView final : WalkView {
+    uint32_t lever = 0, foe = 0;
+    const interact::Interaction& in;
+    std::vector<scene::ActorHit> drawn;
+    SwitchView(game::GameSession& session, const interact::Interaction& i) : WalkView(session), in(i) {}
+    const interact::Interaction* interaction() override { return &in; }
+    const std::vector<scene::ActorHit>& hits() override { return drawn; }
+    AutopilotPick pick(float x, float y) override {
+        AutopilotPick k;
+        for (const scene::ActorHit& h : drawn)
+            if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) (foe ? k.enemy : k.object) = foe ? foe : lever;
+        return k;
+    }
+    void draw(uint32_t id, scene::ActorHit::Kind kind, const game::CellPos& at) {
+        double x = 0, y = 0;
+        game::cell_to_screen(s.terrain(), view, at.x, at.y, at.floor, x, y);
+        scene::ActorHit hit;
+        hit.kind = kind;
+        hit.id = id;
+        hit.x0 = float(x) - 20, hit.x1 = float(x) + 20, hit.y0 = float(y) - 40, hit.y1 = float(y);
+        drawn.push_back(hit);
+    }
+};
+
+enum class Before { Nothing, Foe };  // what stands before the switch
+
+struct SwitchResult {
+    AutopilotResult result = AutopilotResult::Running;
+    bool used = false;
+    int clicks = 0, strikes = 0;
+};
+
+// "touch" at a switch like the one of the dam. The game drops the first `lost` clicks on it, a foe before it falls
+// after three strikes.
+SwitchResult touch_switch(const std::string& game_dir, int lost, Before before) {
+    constexpr int kSwitch = 6093, kStrikes = 3;
+    const Vfs vfs(game_dir, "");
+    game::SessionConfig cfg;
+    cfg.hero.hero_class = 1;
+    cfg.exe_path_search = true;
+    cfg.sector_functions = false;
+    game::GameSession s(vfs, cfg);
+    interact::Interaction in(s);
+    s.load_all();
+    for (game::Creature& c : s.population().creatures()) c.gone = true;
+    s.population().compact();
+    s.game().place_hero({3237, 2527, 0});
+    SwitchView v(s, in);
+    v.view.center_on_units(s.game().hero().x, s.game().hero().y);
+    const game::CellPos at{3238, 2527, 0};
+    game::WorldObject lever;
+    lever.type = kSwitch;
+    lever.name = "TheSwitch";
+    lever.cx = at.x, lever.cy = at.y;
+    lever.x = game::cell_center_units(at.x), lever.y = game::cell_center_units(at.y);
+    v.lever = s.population().add_object(lever).id;
+    v.draw(v.lever, scene::ActorHit::Object, at);
+    if (before == Before::Foe) {
+        game::Creature orc;
+        orc.type = 76;
+        orc.hostile = true;
+        orc.x = orc.home_x = lever.x;
+        orc.y = orc.home_y = lever.y;
+        v.foe = s.population().add_creature(orc).id;
+        s.combat().ensure(v.foe)->health = 1000;
+        v.draw(v.foe, scene::ActorHit::Creature, at);
+    }
+
+    SwitchResult out;
+    Autopilot pilot({parse_route("probe", "limit 120\ntouch TheSwitch\n")}, "", [](const std::string&) {});
+    bool left = false;
+    for (int i = 0; i < 120 * 60 && pilot.result() == AutopilotResult::Running; ++i) {
+        const ScriptFrame f = pilot.frame(v);
+        const AutopilotPick k = f.left && !left ? v.pick(f.mouse_x, f.mouse_y) : AutopilotPick();
+        if (k.object && ++out.clicks > lost) in.click_object(k.object);
+        if (k.enemy && ++out.strikes == kStrikes) {
+            for (game::Creature& c : s.population().creatures()) c.gone = true;
+            v.foe = 0;
+            v.drawn.pop_back();
+        }
+        left = f.left;
+    }
+    out.result = pilot.result();
+    const game::WorldObject* o = s.population().find_object("TheSwitch");
+    out.used = o && in.container_emptied(*o);
+    return out;
+}
+
+}  // namespace
+
+// The pump switch of the dam stayed unused, but the step "touch" went on because the Battle Mage stood beside it. The
+// way out of the mine opens without the switch, and one section later the sunken fortress was shut (seed 1 on a99d812,
+// SAC-7760).
+SACRED_TEST_DATA(autopilot_touch_needs_the_switch_to_work) {
+    const SwitchResult r = touch_switch(game_dir, 3, Before::Nothing);
+    check(r.used && r.clicks == 4, "he clicks until the switch has worked, clicks: " + std::to_string(r.clicks));
+    check(r.result == AutopilotResult::Done, "and goes on after that");
+    const SwitchResult dead = touch_switch(game_dir, 1000, Before::Nothing);
+    check(dead.result == AutopilotResult::Stuck, "a switch that never works stops the run in this step");
+}
+
+// A sleeping water gargoyle stood before that switch and covered every point of it he clicks on.
+SACRED_TEST_DATA(autopilot_strikes_the_foe_before_the_switch) {
+    const SwitchResult r = touch_switch(game_dir, 0, Before::Foe);
+    check(r.strikes == 3, "he strikes the foe that hides it, strikes: " + std::to_string(r.strikes));
+    check(r.used && r.result == AutopilotResult::Done, "then he uses the switch");
 }
 
 SACRED_TEST(autopilot_showcase_window) {
@@ -400,62 +551,40 @@ SACRED_TEST(autopilot_showcase_speed) {
           "mit Ton weder Tempotasten noch Film-Zeitraffer");
 }
 
-// Der ganze Lauf. Nur im normalen Release-Build: unter ASan und im Debug-Heap dauerte er zu lang.
+// Only in the normal Release build, like the playthrough (tests/test_playthrough.cpp).
 #if defined(_WIN32) && !defined(__SANITIZE_ADDRESS__) && !defined(_DEBUG)
-SACRED_TEST_DATA(autopilot_playthrough) {
-    const std::string exe = exe_directory() + "\\sacred.exe";
-    if (!file_exists(exe)) {
-        check(false, "sacred.exe fehlt neben dem Testprogramm (tools/build.ps1)");
+namespace {
+void remove_tree(const std::string& dir) {
+    for (const std::string& name : re::list_dir(dir, kOnlyFiles)) re::remove_file(path_join(dir, name));
+    for (const std::string& name : re::list_dir(dir, kOnlyFolders)) remove_tree(path_join(dir, name));
+    re::remove_dir(dir);
+}
+}  // namespace
+
+// The game in a folder whose name no western code page has: program folder, saves, log and report lie in it.
+SACRED_TEST_DATA(autopilot_cyrillic_folder) {
+    const std::string dir = path_join(temp_directory(), "sacred Игра"), exe = path_join(dir, "sacred.exe");
+    const std::string out = path_join(dir, "Отчёт"), report = path_join(out, "autopilot.txt");
+    re::make_dirs(dir);
+    if (!re::copy_file(path_join(re::executable_dir(), "sacred.exe"), exe, kReplaceExisting)) {
+        check(false, "sacred.exe is missing next to the test (tools/build.py)");
         return;
     }
-    const std::string out = exe_directory() + "\\..\\autopilot-test";
-    std::string cmd = "\"" + exe + "\" -autopilot -data \"" + game_dir + "\" -routes \"" + route_dir() +
-                      "\" -autopilot-out \"" + out + "\"";
-    STARTUPINFOA si = {};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi = {};
-    // The whole way takes over an hour: the case ends where the pre-push gate does (tools/autopilot.ps1 -IfData),
-    // SACRED_PLAY_ALL=1 plays on to the last route.
-    const bool cut = !std::getenv("SACRED_PLAY_ALL") && !std::getenv("SACRED_PLAY_TO");
-    if (cut) SetEnvironmentVariableA("SACRED_PLAY_TO", "28_luft");
-    const BOOL started = CreateProcessA(nullptr, &cmd[0], nullptr, nullptr, FALSE, BELOW_NORMAL_PRIORITY_CLASS, nullptr,
-                                        nullptr, &si, &pi);
-    if (cut) SetEnvironmentVariableA("SACRED_PLAY_TO", nullptr);
-    if (!started) {
-        check(false, "sacred.exe ließ sich nicht starten");
-        return;
-    }
-    DWORD code = 124;
-    if (WaitForSingleObject(pi.hProcess, 10800000) == WAIT_OBJECT_0)
-        GetExitCodeProcess(pi.hProcess, &code);
-    else
-        TerminateProcess(pi.hProcess, 124);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    bool gap = false;
-    for (const RouteSection& s : load_routes(route_dir()))
-        for (const RouteStep& step : s.steps) gap = gap || step.verb == "gap";
-    const int want = int(gap ? AutopilotResult::KnownGap : AutopilotResult::Done);
-    std::string last;
-    if (file_exists(out + "\\autopilot.txt")) {
-        const std::vector<uint8_t> bytes = read_file(out + "\\autopilot.txt");
-        const std::string text(bytes.begin(), bytes.end());
-        if (int(code) != want) std::printf("%s", text.c_str());
-        // Größtes n, für das alle Schritte S1 bis Sn aus docs/plan.md in fertigen Abschnitten liegen
-        // (tools/progress.py zeigt es).
-        std::set<int> passed;
-        for (size_t i = text.find("fertig ("); i != std::string::npos; i = text.find("fertig (", i + 1)) {
-            const std::string list = text.substr(i, text.find(')', i) - i);
-            for (size_t k = list.find('S'); k != std::string::npos; k = list.find('S', k + 1))
-                passed.insert(std::atoi(list.c_str() + k + 1));
-        }
-        int reached = 0;
-        while (passed.count(reached + 1)) ++reached;
-        // Der Plan zählt bis S10; was danach kommt (S11), steht in docs/durchspielen.md.
-        sacred::test::progress("autopilot_step", (std::min)(reached, 10), 10);
-        const size_t at = text.rfind("Ende: ");
-        if (at != std::string::npos) last = text.substr(at, text.find('\n', at) - at);
-    }
-    check(int(code) == want, "Autopilot kommt so weit wie vermerkt (Code " + std::to_string(code) + ") " + last);
+    re::remove_file(report);
+    re::launcher::Run run;
+    run.exe = exe;
+    run.args = {"-autopilot", "-data", game_dir, "-routes", route_dir(), "-autopilot-out", out};
+    run.dir = dir;
+    run.wait = true;
+    run.timeout_ms = 20 * 60 * 1000;
+    const char* before = std::getenv("SACRED_PLAY_TO");
+    SetEnvironmentVariableA("SACRED_PLAY_TO", "01_start");
+    const re::launcher::RunResult result = re::launcher::run(run);
+    SetEnvironmentVariableA("SACRED_PLAY_TO", before);
+    check(result.started && !result.timed_out && result.exit_code == 0,
+          "the first section is played: code " + std::to_string(result.exit_code) + " " + result.error);
+    check(file_exists(report), "the report lies in the folder");
+    check(file_exists(path_join(dir, "sacred.log")), "the log lies beside the program");
+    remove_tree(dir);
 }
 #endif

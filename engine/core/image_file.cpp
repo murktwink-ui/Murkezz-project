@@ -4,7 +4,7 @@
 #include <stdexcept>
 
 #include "core/file.h"
-#include "core/inflate.h"
+#include "re/inflate.h"
 
 namespace sacred {
 namespace {
@@ -66,12 +66,8 @@ uint32_t tga_color(const uint8_t* p, int bits, int alpha_bits) {
     }
 }
 
-}  // namespace
-
-Image decode_tga(ByteView f) {
-    const TgaHeader h = read_tga_header(f);
+void check_tga_header(const TgaHeader& h) {
     const int kind = h.type & 7;  // 1 Farbtabelle, 2 Echtfarbe, 3 Grau
-    const bool rle = (h.type & 8) != 0;
     if (h.type != 1 && h.type != 2 && h.type != 3 && h.type != 9 && h.type != 10 && h.type != 11)
         fail("TGA", "Bildtyp " + std::to_string(h.type) + " nicht unterstützt");
     if (h.width == 0 || h.height == 0) fail("TGA", "Größe 0");
@@ -79,25 +75,32 @@ Image decode_tga(ByteView f) {
         fail("TGA", std::to_string(h.bits) + " Bit je Pixel nicht unterstützt");
     if (kind == 3 && h.bits != 8) fail("TGA", "Graustufen nur mit 8 Bit");
     if (kind == 1 && (h.bits != 8 || h.cmap_type != 1)) fail("TGA", "Farbtabelle nur mit 8-Bit-Index");
-    const int alpha_bits = h.descriptor & 15;
+}
 
-    size_t pos = 18 + size_t(h.id_length);
+// The colour table at pos, if there is one; pos moves behind it.
+std::vector<uint32_t> read_tga_palette(ByteView f, const TgaHeader& h, size_t& pos) {
     std::vector<uint32_t> palette;
-    if (h.cmap_type == 1) {
-        const int entry_bytes = (h.cmap_bits + 7) / 8;
-        if (h.cmap_bits != 15 && h.cmap_bits != 16 && h.cmap_bits != 24 && h.cmap_bits != 32)
-            fail("TGA", "Farbtabelle mit " + std::to_string(h.cmap_bits) + " Bit");
-        const size_t bytes = size_t(h.cmap_length) * size_t(entry_bytes);
-        if (pos + bytes > f.size) fail("TGA", "Farbtabelle reicht über das Dateiende");
-        palette.resize(h.cmap_length);
-        for (size_t i = 0; i < palette.size(); ++i)
-            palette[i] = tga_color(f.data + pos + i * size_t(entry_bytes), h.cmap_bits, h.cmap_bits == 16 ? 1 : 0);
-        pos += bytes;
-    }
+    if (h.cmap_type != 1) return palette;
+    const int entry_bytes = (h.cmap_bits + 7) / 8;
+    if (h.cmap_bits != 15 && h.cmap_bits != 16 && h.cmap_bits != 24 && h.cmap_bits != 32)
+        fail("TGA", "Farbtabelle mit " + std::to_string(h.cmap_bits) + " Bit");
+    const size_t bytes = size_t(h.cmap_length) * size_t(entry_bytes);
+    if (pos + bytes > f.size) fail("TGA", "Farbtabelle reicht über das Dateiende");
+    palette.resize(h.cmap_length);
+    for (size_t i = 0; i < palette.size(); ++i)
+        palette[i] = tga_color(f.data + pos + i * size_t(entry_bytes), h.cmap_bits, h.cmap_bits == 16 ? 1 : 0);
+    pos += bytes;
+    return palette;
+}
 
-    const int pixel_bytes = (h.bits + 7) / 8;
-    const size_t count = size_t(h.width) * size_t(h.height);
-    auto convert = [&](const uint8_t* p) -> uint32_t {
+// One pixel of the file to 0xAARRGGBB, by the kind of the picture.
+struct TgaPixels {
+    const TgaHeader& h;
+    const std::vector<uint32_t>& palette;
+    int kind;
+    int alpha_bits;
+
+    uint32_t convert(const uint8_t* p) const {
         if (kind == 3) return argb(255, p[0], p[0], p[0]);
         if (kind == 1) {
             const int idx = int(p[0]) - int(h.cmap_first);
@@ -105,47 +108,62 @@ Image decode_tga(ByteView f) {
             return palette[size_t(idx)];
         }
         return tga_color(p, h.bits, alpha_bits);
-    };
+    }
+};
 
+// Pixel in Dateireihenfolge, mit RLE.
+void read_tga_runs(ByteView f, size_t pos, size_t count, int pixel_bytes, const TgaPixels& tp,
+                   std::vector<uint32_t>& px) {
+    while (px.size() < count) {
+        if (pos >= f.size) fail("TGA", "RLE-Daten enden zu früh");
+        const uint8_t packet = f.data[pos++];
+        const size_t n = size_t(packet & 0x7F) + 1;
+        if (packet & 0x80) {
+            if (pos + size_t(pixel_bytes) > f.size) fail("TGA", "RLE-Daten enden zu früh");
+            const uint32_t c = tp.convert(f.data + pos);
+            pos += size_t(pixel_bytes);
+            for (size_t k = 0; k < n && px.size() < count; ++k) px.push_back(c);
+        } else {
+            if (pos + n * size_t(pixel_bytes) > f.size) fail("TGA", "RLE-Daten enden zu früh");
+            for (size_t k = 0; k < n && px.size() < count; ++k)
+                px.push_back(tp.convert(f.data + pos + k * size_t(pixel_bytes)));
+            pos += n * size_t(pixel_bytes);
+        }
+    }
+}
+
+// 32 Bit ohne Alpha-Angabe und überall Alpha 0: viele Programme schreiben so deckende Bilder.
+void make_opaque_if_no_alpha(std::vector<uint32_t>& px) {
+    for (uint32_t c : px)
+        if (c >> 24) return;
+    for (uint32_t& c : px) c |= 0xff000000u;
+}
+
+}  // namespace
+
+Image decode_tga(ByteView f) {
+    const TgaHeader h = read_tga_header(f);
+    check_tga_header(h);
+    const bool rle = (h.type & 8) != 0;
+    const int alpha_bits = h.descriptor & 15;
+    size_t pos = 18 + size_t(h.id_length);
+    const std::vector<uint32_t> palette = read_tga_palette(f, h, pos);
+    const TgaPixels tp{h, palette, h.type & 7, alpha_bits};
+
+    const int pixel_bytes = (h.bits + 7) / 8;
+    const size_t count = size_t(h.width) * size_t(h.height);
     // The least the pixels take in the file: a run packet gives at most 128. Checked before anything is allocated.
     const size_t left = pos < f.size ? f.size - pos : 0;
     const size_t least = rle ? (count - 1) / 128 + 1 : count;
     if (least > left / (size_t(pixel_bytes) + (rle ? 1 : 0))) fail("TGA", "Bilddaten reichen über das Dateiende");
-    // Pixel in Dateireihenfolge.
     std::vector<uint32_t> px;
     px.reserve(count);
     if (!rle) {
-        for (size_t i = 0; i < count; ++i) px.push_back(convert(f.data + pos + i * size_t(pixel_bytes)));
+        for (size_t i = 0; i < count; ++i) px.push_back(tp.convert(f.data + pos + i * size_t(pixel_bytes)));
     } else {
-        while (px.size() < count) {
-            if (pos >= f.size) fail("TGA", "RLE-Daten enden zu früh");
-            const uint8_t packet = f.data[pos++];
-            const size_t n = size_t(packet & 0x7F) + 1;
-            if (packet & 0x80) {
-                if (pos + size_t(pixel_bytes) > f.size) fail("TGA", "RLE-Daten enden zu früh");
-                const uint32_t c = convert(f.data + pos);
-                pos += size_t(pixel_bytes);
-                for (size_t k = 0; k < n && px.size() < count; ++k) px.push_back(c);
-            } else {
-                if (pos + n * size_t(pixel_bytes) > f.size) fail("TGA", "RLE-Daten enden zu früh");
-                for (size_t k = 0; k < n && px.size() < count; ++k)
-                    px.push_back(convert(f.data + pos + k * size_t(pixel_bytes)));
-                pos += n * size_t(pixel_bytes);
-            }
-        }
+        read_tga_runs(f, pos, count, pixel_bytes, tp, px);
     }
-
-    // 32 Bit ohne Alpha-Angabe und überall Alpha 0: viele Programme schreiben so deckende Bilder.
-    if (h.bits == 32 && alpha_bits == 0) {
-        bool all_zero = true;
-        for (uint32_t c : px)
-            if (c >> 24) {
-                all_zero = false;
-                break;
-            }
-        if (all_zero)
-            for (uint32_t& c : px) c |= 0xff000000u;
-    }
+    if (h.bits == 32 && alpha_bits == 0) make_opaque_if_no_alpha(px);
 
     const bool top_down = (h.descriptor & 0x20) != 0;
     const bool right_to_left = (h.descriptor & 0x10) != 0;
@@ -161,22 +179,6 @@ Image decode_tga(ByteView f) {
 }
 
 // --- PNG ---------------------------------------------------------------------------------------------
-
-uint32_t crc32_iso(const uint8_t* data, size_t size, uint32_t crc) {
-    static uint32_t table[256];
-    static bool ready = false;
-    if (!ready) {
-        for (uint32_t n = 0; n < 256; ++n) {
-            uint32_t c = n;
-            for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            table[n] = c;
-        }
-        ready = true;
-    }
-    crc = ~crc;
-    for (size_t i = 0; i < size; ++i) crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
-    return ~crc;
-}
 
 namespace {
 
@@ -340,7 +342,7 @@ Image decode_png(ByteView f) {
         const uint8_t* type = f.data + pos + 4;
         const uint8_t* data = type + 4;
         const uint32_t crc = be32(data + len);
-        if (crc32_iso(type, size_t(len) + 4) != crc)
+        if (re::crc32(type, size_t(len) + 4) != crc)
             fail("PNG", "Prüfsumme des Blocks " + std::string(reinterpret_cast<const char*>(type), 4) + " falsch");
         if (std::memcmp(type, "IHDR", 4) == 0) {
             if (len < 13) fail("PNG", "IHDR zu kurz");
@@ -405,7 +407,7 @@ Image decode_png(ByteView f) {
         const size_t w = (info.width - ps.x0 + ps.dx - 1) / ps.dx, h = (info.height - ps.y0 + ps.dy - 1) / ps.dy;
         expected += h * (1 + (w * bits_per_pixel + 7) / 8);
     }
-    std::vector<uint8_t> raw = zlib_decompress(ByteView(idat.data(), idat.size()), expected);
+    std::vector<uint8_t> raw = re::zlib_decompress(ByteView(idat.data(), idat.size()), expected);
     if (raw.size() < expected)
         fail("PNG",
              "Bilddaten zu kurz (" + std::to_string(raw.size()) + " statt " + std::to_string(expected) + " Byte)");
@@ -492,7 +494,7 @@ void png_chunk(std::vector<uint8_t>& out, const char* type, const std::vector<ui
     const size_t start = out.size();
     out.insert(out.end(), type, type + 4);
     out.insert(out.end(), data.begin(), data.end());
-    put_be32(out, crc32_iso(out.data() + start, out.size() - start));
+    put_be32(out, re::crc32(out.data() + start, out.size() - start));
 }
 
 }  // namespace

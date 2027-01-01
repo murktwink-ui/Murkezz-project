@@ -32,9 +32,9 @@ GOG-Installer `setup_sacred_gold_2.28_(17769).exe` plus `-1.bin` aus dem eigenen
 
 ## Technik
 
-- C++17, CMake, Visual Studio 2022 mit Toolset v141_xp, Win32, statische Runtime, Windows SDK 7.1A, Mindestversion 5.01, `/LARGEADDRESSAWARE`. Bauen: `pwsh -File tools/build.ps1`.
+- C++17, CMake, Visual Studio 2022 mit Toolset v141_xp, Win32, statische Runtime, Windows SDK 7.1A, Mindestversion 5.01, `/LARGEADDRESSAWARE`. Bauen: `uv run --no-project python -I tools/build.py`.
 - Archive per `RandomAccessFile` (ReadFile an einer Stelle) statt Einblenden: `texture.pak`, `models.pak`, `sound.pak` und `Floor.PAK` sind zusammen 1,9 GB und passen nicht gleichzeitig in den Adressraum eines 32-Bit-Prozesses.
-- Entpacken: eigenes Inflate nach RFC 1950/1951 (`core/inflate`) mit Nachschlagetabelle für Codes bis 9 Bit. Alle 25.538 Texturen (1,6 Milliarden Texel) entpacken in 15 s.
+- Entpacken: Inflate nach RFC 1950/1951 aus anvil (`re/inflate.h`) mit Nachschlagetabelle für Codes bis 9 Bit. Alle 25.538 Texturen (1,6 Milliarden Texel) entpacken in 15 s.
 - Grafik: Sacred zeichnet Gelände und Objekte in fester Schrägansicht, Figuren sind Granny-Modelle. Renderer Direct3D 9 (auf XP ab DirectX 9.0c vorhanden, kann 4K und beliebige Auflösungen), mit Software-Rasterizer und GDI-Ausgabe als Rückfall und für Bildaufnahmen in den Tests. Bis der D3D9-Pfad steht, zeichnet die Engine in ein 32-Bit-`Image` und gibt es per GDI aus.
 - Ton: DirectSound 8 mit eigenem Mischer wie re-gruntz. `sound.pak` enthält 3.194 RIFF-WAV (PCM und IMA-ADPCM) und 3.404 MP3 ohne Container (belegt 05.12.2026: Flag 32 mit `RIFF`, Flag 33 mit MPEG-Sync `FF FB`, 73 davon beginnen mit Nullbytes; openheilig nennt Ogg Vorbis, das stimmt für die GOG-Fassung nicht). MP3 über den ACM-Codec von Windows (`msacm32`, MPEG Layer-3 ist auf XP und neueren Windows dabei), kein Miles.
 - Filme: WMV3 über DirectShow (auf XP mit Windows Media Player 9 oder neuer vorhanden), sonst übersprungen.
@@ -46,7 +46,7 @@ Abhängigkeiten nur von oben nach unten: `app` → `game`, `ui`, `audio`, `world
 
 | Ort | Inhalt |
 |---|---|
-| `engine/core/` | `bytes.h` (ByteView, ByteReader), `file` (Datei lesen/schreiben, `RandomAccessFile`), `inflate` (Deflate, zlib-Rahmen), `image` (32-Bit-Bild, Mischen, BMP), `image_file` (TGA und PNG lesen/schreiben), `log` |
+| `engine/core/` | `bytes.h` (ByteView, ByteReader aus anvil), `file.h` (kurze Namen für anvils `re/file.h`, darunter `RandomAccessFile`), `open_file.h` (`fopen` und UTF-16 für UTF-8-Pfade), `image` (32-Bit-Bild, Mischen, BMP), `image_file` (TGA und PNG lesen/schreiben), `log.h` (anvil) |
 | `engine/assets/` | `pak` (gemeinsamer Container), `texture` (TEX), `vfs` (Mod-Überlagerung) |
 | `engine/mods/` | `mod_set`: Ladereihenfolge, `mod.ini`, lose Dateien für einzelne Einträge (Texturen, Modelle, Töne, Texte, Tabellenzeilen, NetScript-Funktionen), Konflikte (`docs/module-mods.md`, Anleitung `docs/mods.md`) |
 | `engine/world/` | `sectors.keyx`/`.wldx`, `Floor.PAK`, `Static.PAK`, `tiles.pak`, `mixed.pak`, Zeichnen von Boden, Auflagen, Wasser, Sprites und Schatten in Schrägansicht (`docs/module-world.md`) |
@@ -114,15 +114,15 @@ Jeder Meilenstein endet mit Bildern unter dem Bilderordner und, sobald der XP-Te
 
 ## Automatischer Build
 
-`.github/workflows/build.yml` (Vorlage re-playbook `templates/`, Handbuch Abschnitt 13): windows-2022, installiert v141_xp und das Windows SDK 7.1A über den VS-Installer nach, ruft `tools/build-setup.ps1` und lädt `re-sacredgold-setup.exe` und `test-results.json` als Artefakte hoch; ein Tag `v*` legt ein Release mit dem Setup an (`tools/release.ps1` setzt das Tag auf master). `tools/build-setup.ps1` baut mit `tools/build.ps1 -NoTest -Version` und lässt `sacred_test.exe` gegen den leeren Ordner `.local/no-game` laufen. Fälle mit `SACRED_TEST_DATA` (`tests/check.h`) brauchen Spieldaten und werden dort übersprungen, in `test-results.json` unter `skipped` statt `cases`. Stand 05.12.2026: 73 Fälle brauchen Spieldaten, ohne sie besteht der Rest mit 0 Fehlern. Der Workflow läuft auf GitHub erst nach dem Umstieg des Repos auf die normale History; bis dahin geht nichts nach GitHub.
+`.github/workflows/build.yml` (Vorlage re-playbook `templates/`, Handbuch Abschnitt 13): windows-2022, installiert v141_xp und das Windows SDK 7.1A über den VS-Installer nach, ruft `tools/build_setup.py` und lädt `re-sacredgold-setup.exe` und `test-results.json` als Artefakte hoch; ein Tag `v*` legt ein Release mit dem Setup an (`tools/release.py` setzt das Tag auf master). `tools/build_setup.py` baut mit `tools/build.py --no-test --version` und lässt `sacred_test.exe` gegen den leeren Ordner `.local/no-game` laufen. Fälle mit `SACRED_TEST_DATA` (`tests/check.h`) brauchen Spieldaten und werden dort übersprungen, in `test-results.json` unter `skipped` statt `cases`. Stand 05.12.2026: 73 Fälle brauchen Spieldaten, ohne sie besteht der Rest mit 0 Fehlern. Der Workflow läuft auf GitHub erst nach dem Umstieg des Repos auf die normale History; bis dahin geht nichts nach GitHub.
 
 Neue Testfälle, die etwas aus `.local/game` lesen, mit `SACRED_TEST_DATA` anlegen; prüfen mit `sacred_test.exe .local/no-game`.
 
 ## Fortschritt
 
-`tools/progress.py` (Vorlage des Playbooks, Handbuch 16) misst, welche der Spielfunktionen aus `progress/features.txt` einen bestandenen Test haben, und den Anteil der Skript-Datensätze mit Wirkung (Testfall `progress_script_host`); `script_types` und `autopilot_step` zeigt eine kleine Erweiterung im Skript (`sacred_extra`). Die Ausgaben (Kurve `docs/progress.svg`, Übersicht `docs/progress.md`, Statusblock im README direkt unter der Einleitung) entstehen nur aus eingecheckten Dateien: `progress/features.txt`, `progress/results.json` (bestandene Fälle und Fortschrittszahlen des letzten vollen Laufs) und `progress/verlauf.csv`. Also keine Uhr, kein Testlauf beim Schreiben, gleiche Eingaben ergeben dieselben Bytes, auch mit CRLF-Checkout.
+`tools/progress.py` (Vorlage des Playbooks, Handbuch 16) misst, welche der Spielfunktionen aus `progress/features.txt` einen bestandenen Test haben, und den Anteil der Skript-Datensätze mit Wirkung (Testfall `progress_script_host`); `script_types` und `autopilot_step` zeigt eine kleine Erweiterung im Skript (`sacred_lines`); diese drei Zahlen stehen nur in `docs/progress.md`. Die Ausgaben (Chart `docs/progress.svg` und `docs/progress-dark.svg`, Übersicht `docs/progress.md`, Statusblock im README unter "What you get") entstehen nur aus eingecheckten Dateien: `progress/features.txt`, `progress/results.json` (bestandene Fälle und Fortschrittszahlen des letzten vollen Laufs) und `progress/verlauf.csv`. Also keine Uhr, kein Testlauf beim Schreiben, gleiche Eingaben ergeben dieselben Bytes, auch mit CRLF-Checkout.
 
-- `uv run --no-project python -I tools/progress.py --record`: letzten vollen Lauf (`.local/bin/test-results.json`, ohne übersprungene Fälle) übernehmen, Verlaufszeile anhängen, Ausgaben schreiben. `--run` startet vorher `sacred_test.exe` im Hintergrundmodus, braucht aber `.local/game` im eigenen Baum; aus einem Worktree den Test selbst mit den Spieldaten des Hauptarbeitsbaums starten und danach `--record`.
+- `uv run --no-project python -I tools/progress.py --record`: letzten vollen Lauf (`.local/bin/test-results.json`, ohne übersprungene Fälle) übernehmen, Verlaufszeile anhängen, Ausgaben schreiben. `--run` startet vorher `sacred_test.exe` im Hintergrundmodus, aus einem Worktree mit den Spieldaten des Hauptarbeitsbaums.
 - `python -I tools/progress.py --check`: schreibt nichts, Exit 1, wenn Ausgaben veraltet sind. Läuft im Pre-Push-Hook (der `--record` und das Neuschreiben vorher macht und den Push bei Änderungen anhält) und in der CI (Schritt vor dem Bau, ohne uv).
 - Die Spalten `extra` und `extra_gesamt` in `verlauf.csv` sind die Skript-Datensätze (früher `skript`).
 
@@ -132,5 +132,5 @@ Wie bei re-gruntz und re-silver: ab dem Gerüst arbeiten Agenten in eigenen Work
 
 - Neues Modul in eigenem Ordner unter `engine/` (Glob in `engine/CMakeLists.txt`, keine gemeinsame Dateiliste), Tests als eigene `tests/test_<modul>.cpp`.
 - Bestehende Dateien nur ändern, wo es nicht anders geht, und das in der Moduldoku `docs/module-<modul>.md` unter "Integration" nennen.
-- `tools/build.ps1` findet die Spieldaten aus Worktrees über den Hauptarbeitsbaum.
+- `tools/build.py` findet die Spieldaten aus Worktrees über den Hauptarbeitsbaum.
 - Belegt und vermutet getrennt, Herkunft jeder Formatannahme im Kommentar, keine Zeile fremden Codes.

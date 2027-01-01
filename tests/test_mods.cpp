@@ -13,12 +13,12 @@
 
 #include "assets/texture.h"
 #include "assets/vfs.h"
-#include "audio/sound_pak.h"
 #include "audio/wave.h"
 #include "check.h"
 #include "core/file.h"
 #include "core/image_file.h"
 #include "gamedata/gamedata.h"
+#include "gamedata/sound_pak.h"
 #include "gamedata/table_fields.h"
 #include "game/hero_inventory.h"
 #include "gfx/soft_renderer.h"
@@ -27,6 +27,7 @@
 #include "model/mdl.h"
 #include "mods/mod_set.h"
 #include "rules/item_rules.h"
+#include "re/inflate.h"
 #include "script/assembler.h"
 #include "script/disasm.h"
 #include "script/script_tree.h"
@@ -38,14 +39,14 @@ namespace {
 
 std::string temp_dir(const char* name) {
     const std::string base = path_join(temp_directory(), name);
-    make_directory(base);
+    re::make_dirs(base);
     return base;
 }
 
 // Legt alle Ordner von path an (Teile mit '\\' oder '/').
 void make_dirs(const std::string& path) {
     for (size_t i = 3; i <= path.size(); ++i)
-        if (i == path.size() || path[i] == '\\' || path[i] == '/') make_directory(path.substr(0, i));
+        if (i == path.size() || path[i] == '\\' || path[i] == '/') re::make_dirs(path.substr(0, i));
 }
 
 void write_text(const std::string& path, const std::string& text) {
@@ -62,14 +63,9 @@ void write_bytes(const std::string& path, const std::vector<uint8_t>& data) {
 
 // Löscht einen Ordner samt Inhalt (nur unter dem Temp-Ordner benutzt).
 void remove_tree(const std::string& dir) {
-    for (const DirEntry& e : list_directory(dir)) {
-        const std::string p = path_join(dir, e.name);
-        if (e.is_dir)
-            remove_tree(p);
-        else
-            remove_file(p);
-    }
-    remove_directory(dir);
+    for (const std::string& name : re::list_dir(dir, kOnlyFiles)) re::remove_file(path_join(dir, name));
+    for (const std::string& name : re::list_dir(dir, kOnlyFolders)) remove_tree(path_join(dir, name));
+    re::remove_dir(dir);
 }
 
 bool contains(const std::vector<std::string>& lines, const std::string& part) {
@@ -99,7 +95,7 @@ void chunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_
     const size_t start = out.size();
     out.insert(out.end(), type, type + 4);
     out.insert(out.end(), data.begin(), data.end());
-    be32(out, crc32_iso(out.data() + start, out.size() - start));
+    be32(out, re::crc32(out.data() + start, out.size() - start));
 }
 
 // Zeilen mit Filter 0, Proben je Pixel in voller Tiefe; interlace: Adam7.
@@ -180,7 +176,7 @@ bool same(const Image& a, const Image& b) {
 }
 
 std::string repo_dir() {
-    return path_join(exe_directory(), "../..");
+    return path_join(re::executable_dir(), "../..");
 }
 
 }  // namespace
@@ -897,7 +893,7 @@ SACRED_TEST_DATA(mods_netscript) {
 SACRED_TEST(mods_murkezz_hud_atlas) {
     const std::string base = temp_dir("sacred_mods_bard_atlas");
     remove_tree(base);
-    make_directory(base);
+    re::make_dirs(base);
     std::vector<uint8_t> header(PakFile::kHeaderSize, 0);
     header[0] = 'T', header[1] = 'E', header[2] = 'X', header[3] = 3;  // count at +4 stays zero
     const std::string pak = path_join(base, "empty_texture.pak");

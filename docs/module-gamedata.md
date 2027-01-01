@@ -25,6 +25,11 @@ Texte des Spiels stehen in keiner Repo-Datei. Der Test vergleicht nur Kennungen,
 | `creatures.h` | `CreatureRecord`, `CreatureTable` |
 | `motions.h` | `MotionParams`, `MotionTable` |
 | `sound_profiles.h` | `SoundProfile`, `SoundProfileTable` |
+| `sound_pak.h` | `SoundPak`: `PAK/sound.pak` über `PakFile`, Art je Kennung (`SoundKind::Wave`, `Mp3`, `Empty`), Rohdaten, `decode(id)` |
+| `sound_profile_pick.h` | `SoundProfiles`: `PAK/sndProfiles.pak`, je Profil 8 Gruppen x 8 Plätze; `pick(group, rand)` wie das Original; Gruppennamen je Profilart |
+| `music_table.h` | Musik-Kennung (6500 bis 6717) nach Dateiname unter `mp3/` und zurück, 171 Einträge |
+| `sound_bank.h` | `SoundBank`: Zwischenspeicher dekodierter Töne nach Kennung, Profile, Musik öffnen über das Vfs (Mods können `sound.pak`, `sndProfiles.pak` und `mp3/*.mp3` ersetzen) |
+| `sound_names.h` | Kennung und Name der Töne, die die Skripte nennen |
 | `triggers.h` | `Trigger`, `TriggerTable` |
 | `bin_tables.h` | `BalanceTable`, `WorldBin`, `World2Bin`, `SetsBin`, `WpmodBin`, `WeaBin`, `TreppeBin`, `StaticRemapBin`, `PointsBin` (merc, MultiStart), `RustBin` |
 | `hero_template.h` | `HeroTemplate` (AMH-Container, Übersicht, Werte, Inventar, Rucksack) |
@@ -168,8 +173,8 @@ Vermutet: der Name eines Item-Typs ist der Text zu `sacred_hash_number(resource_
 ## Offene Punkte
 
 - **Kennungskorrektur im Vererbungsdurchlauf**: geklärt am 05.12.2026 in der Exe (docs/module-rules.md "Kennungskorrektur beim Vererben"): beide Korrekturen laufen, erst `0x429950` (Typen 32..713, 7 Typen, ohne `0x4293B0` einer mehr als bei OpenSacred), dann `0x434100` (116 Weapon.pak-Typen, 4053 Kategorie 6 über seine Zeile), dann die Vererbung. `apply_weapon_inheritance` macht das so (`InheritanceStats::range_fixes`).
-- **Einzelkorrekturen des Clients**: OpenSacred §6.1 "The client's changes" listet rund hundert Änderungen, die `0x4293B0` und `0x429950` beim Laden an Items-Sätzen vornehmen (Winkel der Helden, Flags, Handschuhe, Tonprofile, Kategorien 163 bis 166 ...). Nicht nachgebaut; gehört zu Meilenstein 7 (Kampf und Items) mit eigener Prüfung in Ghidra.
-- **Setnummer nach Weapon.pak +0x23**: der Client schreibt sie beim Laden von sets.bin (OpenSacred §6.3); nicht nachgebaut.
+- **Einzelkorrekturen des Clients**: OpenSacred §6.1 "The client's changes" listet rund hundert Änderungen, die `0x4293B0` und `0x429950` beim Laden an Items-Sätzen vornehmen (Winkel der Helden, Flags, Handschuhe, Tonprofile, Kategorien 163 bis 166 ...). Nicht umgesetzt; gehört zu Meilenstein 7 (Kampf und Items) mit eigener Prüfung in Ghidra.
+- **Setnummer nach Weapon.pak +0x23**: der Client schreibt sie beim Laden von sets.bin (OpenSacred §6.3); nicht umgesetzt.
 - `Balance.bin`: nur 16 Schlüssel benannt; die übrigen 341 aus OpenSacreds Liste brauchen eine eigene, an der Exe geprüfte Tabelle (Ghidra, Parser um `0x5EAC70`).
 - Bedeutung offen: `global.res` flags, Items `+0x0C` und `+0x1C`, Weapon.pak `+0x68..+0x7F` und `+0x1F..+0x22`, ItemValues `+0x30` und `+0x7A`, World.bin, World2.bin, MOTIONS.PAK außer den drei ersten Floats.
 - Hash für Bytes ab `0x80` (vorzeichenerweitert nach openheilig) ist an keinem Namen geprüft.
@@ -179,7 +184,7 @@ Vermutet: der Name eines Item-Typs ist der Text zu `sacred_hash_number(resource_
 ## Integration
 
 - **Keine bestehende Datei geändert.** Neu: `engine/gamedata/*` (Glob in `engine/CMakeLists.txt` nimmt sie auf), `tests/test_gamedata.cpp` (Glob in `tests/CMakeLists.txt`), dieses Dokument.
-- Abhängigkeiten: `core` (bytes, file, inflate) und `assets` (pak, vfs). Keine Windows-Header, keine neuen Bibliotheken.
+- Abhängigkeiten: `core` (file), anvil (`re/bytes.h`, `re/inflate.h`) und `assets` (pak, vfs). Keine Windows-Header, keine neuen Bibliotheken.
 - Einstieg für andere Pakete: `GameData::load(vfs)` lädt alles in rund 0,1 s; einzelne Tabellen haben eigene `load(path)` bzw. `parse(ByteView)`.
 - Für die anderen Pakete: Welt (`ItemType::sprite`, `mini_atlas`, Schatten, Triggers), Modelle (`ItemType::model_index`, `texture`, MOTIONS.PAK, `WeaponRecord::weapon_kind`), Ton (`ItemType::sound_profile`, `SoundProfileTable`), Kampf (`CreatureRecord`, `ItemValues`, `BalanceTable`, `WpmodBin`), Oberfläche (`TextTable`).
 - Vorschlag für den Integrations-Agenten: in `docs/xp-build.md` die Aufbau-Tabelle um `engine/gamedata/` und die Stand-Tabelle um Meilenstein 5 ergänzen (hier nicht gemacht, um Konflikte mit parallelen Paketen zu vermeiden). Eine Prüfansicht `-preview gamedata` gibt es nicht; die Übersicht druckt `sacred_test.exe <spiel> gamedata_overview`.

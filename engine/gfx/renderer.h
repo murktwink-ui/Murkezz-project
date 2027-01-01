@@ -2,6 +2,7 @@
 // Renderer der Engine: eine Schnittstelle, je Plattform zwei Umsetzungen.
 //   D3D9Renderer (gfx/d3d9_renderer.cpp): Direct3D 9, d3d9.dll erst zur Laufzeit geladen.
 //   MetalRenderer (gfx/metal_renderer.mm): Metal on macOS with an Apple GPU, the counterpart of D3D9Renderer.
+//   GlRenderer (gfx/gl_renderer.cpp): OpenGL 3.3 on Linux.
 //   SoftRenderer (gfx/soft_renderer.cpp): Software-Rasterer in ein Image, Ausgabe per GDI (Rückfall für
 //   Rechner ohne D3D9; macOS: SDL) oder ohne Fenster (Tests, Bildvergleich).
 // Alle zeichnen dasselbe Bild (gleiche Pixelmitte, gleiche Abdeckungsregel, gleiche Mischformeln), der
@@ -14,6 +15,10 @@
 #include <string>
 
 #include "gfx/types.h"
+
+namespace re::perf {
+class Display;
+}
 
 namespace sacred {
 
@@ -103,9 +108,24 @@ public:
     // Ein ganzes Bild (Software-Prüfansichten) skaliert in den Bildspeicher, Seitenverhältnis gehalten,
     // Ränder bleiben in der Löschfarbe. Gleich groß: Pixel für Pixel. Lädt das Bild bei jedem Aufruf hoch.
     virtual void present_image(const Image& img) = 0;
+
+    // Performance display (re/perf.h), owned by the caller. end_frame counts every frame it shows and draws the display
+    // over it after the capture, so no saved picture or recording holds it. nullptr: none.
+    void set_overlay(re::perf::Display* overlay) { overlay_ = overlay; }
+
+protected:
+    bool overlay_shown() const;  // false: end_frame has nothing to draw
+    void draw_overlay();         // inside a frame, after the capture; counts the frame
+
+private:
+    re::perf::Display* overlay_ = nullptr;
+    TextureId overlay_texture_ = 0;
+    uint32_t overlay_revision_ = 0;
+    int overlay_width_ = 0, overlay_height_ = 0;
 };
 
-// Hardware: the renderer of the graphics card, Direct3D 9 on Windows, Metal on macOS. Gdi: the software renderer.
+// Hardware: the renderer of the graphics card, Direct3D 9 on Windows, Metal on macOS, OpenGL on Linux. Gdi: the
+// software renderer.
 enum class RendererKind : uint8_t { Auto, Hardware, Gdi };
 
 // "d3d9" or "metal" (both: graphics card), "gdi", "auto" (or empty). Unknown: Auto.
@@ -113,7 +133,7 @@ RendererKind parse_renderer_kind(const char* s);
 
 // Legt den Renderer für ein Fenster an und stellt die Ausgabe ein (Fenstermodus, Größe, VSync).
 // Auto and Hardware try the graphics card and fall back to the software renderer (no d3d9.dll, no device, no Apple
-// GPU); the reason is in the log.
+// GPU, no OpenGL 3.3); the reason is in the log.
 std::unique_ptr<Renderer> create_renderer(RendererKind kind, Window& window, const DisplaySettings& s);
 
 // Nur Direct3D 9, nullptr mit Grund in error, wenn es nicht geht.
@@ -128,7 +148,11 @@ bool d3d9_available();
 std::unique_ptr<Renderer> create_metal_renderer(Window& window, const DisplaySettings& s, std::string* error);
 bool metal_available();
 
-// The one of the two that belongs to this system.
+// The same for OpenGL 3.3 (Linux, gfx/gl_renderer.cpp).
+std::unique_ptr<Renderer> create_gl_renderer(Window& window, const DisplaySettings& s, std::string* error);
+bool gl_available();
+
+// The one of the three that belongs to this system.
 std::unique_ptr<Renderer> create_hardware_renderer(Window& window, const DisplaySettings& s, std::string* error);
 bool hardware_renderer_available();
 

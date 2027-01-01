@@ -9,11 +9,11 @@ Alles hier ist eigene Festlegung der Engine; das Original kennt keine Mods (open
 | Datei | Inhalt |
 |---|---|
 | `engine/mods/mod_set.h/.cpp` | `ModSet`: liest `load_order.txt`, `mod.ini`, durchsucht die Mod-Ordner, führt Texturen, Modelle, Töne, Texte, Tabellenzellen und Skriptdateien nach Priorität zusammen, sammelt Konflikte; `active_mods()`/`set_active_mods()`; Leser für INI, Textdateien, CSV, Zahlen; `kEngineVersion`, `compare_versions`. Für den Launcher (`docs/launcher.md`) zusätzlich `load_lines` (Reihenfolge aus Zeilen), `conflict_list` (Konflikte zerlegt), `script_dirs`, `read_mod_info`, `mod_folder_path` |
-| `engine/core/image_file.h/.cpp` | TGA- und PNG-Leser (eigenes Inflate aus `core/inflate`), Größe aus dem Kopf, TGA- und PNG-Schreiber für Tests, CRC-32 |
+| `engine/core/image_file.h/.cpp` | TGA- und PNG-Leser (Inflate aus anvil, `re/inflate.h`), Größe aus dem Kopf, TGA- und PNG-Schreiber für Tests |
 | `engine/gamedata/table_fields.h/.cpp` | benannte Felder von Items/Weapon/Creature, Auswertung einer Zelle, Anwenden der Mod-Zeilen |
 | `engine/script/assembler.h/.cpp` | NetScript-Assembler: Textform des Disassemblers zurück in Bytecode |
 | `app/preview_mods.cpp` | `sacred.exe -preview mods`: aktive Mods ins Log, NetScript-Funktionen als Text für Modder |
-| `engine/mods/mod_scripts.h/.cpp` | `ModScripts`: lädt die Lua-Skripte der aktiven Mods (je Mod ein `re::LuaHost`), liefert die Ereignisse `on_game_start` und `on_frame`; siehe "Lua-Skripte" |
+| `engine/game/mod_scripts.h/.cpp` | `ModScripts`: lädt die Lua-Skripte der aktiven Mods (je Mod ein `re::LuaHost`), liefert die Ereignisse `on_game_start` und `on_frame`; siehe "Lua-Skripte" |
 | anvil (`FetchContent`, fester Tag) | der gemeinsame Lua-Host `re::LuaHost` (`include/re/lua_host.h`, `include/re/mod_manifest.h`, `src/lua_host.cpp`, `src/mod_manifest.cpp`, Tests `tests/test_lua_host.cpp`); kennt weder Sacred noch ein anderes Spiel; Ziel `anvil::lua`, in `engine/CMakeLists.txt` gelinkt |
 | `third_party/lua/` in anvil | Lua 5.4.9 als Quelltext, `THIRD_PARTY.md` im Wurzelordner |
 | `tests/test_mods.cpp` | 8 Testfälle (siehe unten) |
@@ -51,7 +51,7 @@ Vfs (assets/vfs)  --lädt-->  ModSet (mods/mod_set)  --set_active_mods-->  activ
 ### Bildleser
 
 - TGA nach der Truevision-Spezifikation 2.0: Typen 1/2/3 und RLE 9/10/11, 15/16/24/32 Bit, Farbtabellen mit 15 bis 32 Bit, Ursprung oben oder unten, rechts nach links. Eigene Festlegung: 32 Bit ohne Alpha-Bits und mit Alpha überall 0 gilt als deckend (so schreiben manche Programme deckende Bilder).
-- PNG nach der W3C-Empfehlung (2. Ausgabe 2003): CRC jedes Blocks geprüft, unbekannte kritische Blöcke abgelehnt, alle Farbtypen und Tiefen, fünf Filter, Adam7, `tRNS` für Farbtabelle, Grau und RGB. 16 Bit wird auf die oberen 8 Bit gekürzt. Inflate und Adler-32 aus `core/inflate` (dieselbe Umsetzung wie für `texture.pak`).
+- PNG nach der W3C-Empfehlung (2. Ausgabe 2003): CRC jedes Blocks geprüft, unbekannte kritische Blöcke abgelehnt, alle Farbtypen und Tiefen, fünf Filter, Adam7, `tRNS` für Farbtabelle, Grau und RGB. 16 Bit wird auf die oberen 8 Bit gekürzt. Inflate, Adler-32 und CRC-32 aus anvil (`re/inflate.h`, dieselbe Umsetzung wie für `texture.pak`).
 - Ergebnis immer `Image` mit 0xAARRGGBB.
 
 ### Assembler
@@ -78,7 +78,7 @@ Vfs (assets/vfs)  --lädt-->  ModSet (mods/mod_set)  --set_active_mods-->  activ
 
 ## Lua-Skripte (Stand 09.12.2026)
 
-Entscheidung (Playbook `HANDBUCH.md` Abschnitt 36, 08.12.2026, Grundanforderung für alle Nachbauten): Logik-Mods schreibt man in **Lua**. Damit ist die offene Frage "Lua oder eine andere Skriptsprache" aus `docs/module-script.md` entschieden. Mods bauen von außen, es gibt keine Hooks in Speicheradressen und nichts in der Schnittstelle nimmt eine Adresse an.
+Entscheidung (Playbook `HANDBUCH.md` Abschnitt 36, 08.12.2026, Grundanforderung für alle unsere Engines): Logik-Mods schreibt man in **Lua**. Damit ist die offene Frage "Lua oder eine andere Skriptsprache" aus `docs/module-script.md` entschieden. Mods bauen von außen, es gibt keine Hooks in Speicheradressen und nichts in der Schnittstelle nimmt eine Adresse an.
 
 ### Wo der Baustein liegt
 
@@ -186,7 +186,7 @@ Geänderte bestehende Dateien (Schnittstellen nicht gebrochen, nur ergänzt):
 - `engine/assets/vfs.h/.cpp`: Konstruktor lädt `ModSet`, Wurzeln daraus, `set_active_mods`; neu `Vfs::mods()`. `load_order.txt` erlaubt jetzt auch volle Pfade. Dritter Parameter `original_mode` (Vorgabe `false`): leeres `ModSet`, `Vfs::original_mode()`.
 - `engine/assets/texture.h/.cpp`: Ersatz im Konstruktor und in `decode`; neu `replaced()`, `replaced_count()`.
 - `engine/model/mdl.h/.cpp`: Ersatz in `read_grn`; neu `replaced()`, `replaced_count()`.
-- `engine/audio/sound_pak.h/.cpp`: Ersatz in `kind`, `ids`, `read`; neu `replaced()`.
+- `engine/gamedata/sound_pak.h/.cpp`: Ersatz in `kind`, `ids`, `read`; neu `replaced()`.
 - `engine/gamedata/text.h/.cpp`: `load` legt Mod-Texte darüber; neu `set_texts`, `key_id`, `utf8_to_utf16le`.
 - `engine/gamedata/weapons.h/.cpp`, `creatures.h/.cpp`: `load` wendet Mod-Zeilen vor dem Parsen an (`parse` unverändert).
 - `engine/gamedata/gamedata.cpp`: Items-Zeilen nach der Vererbung.
