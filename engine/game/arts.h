@@ -210,7 +210,7 @@ public:
     // reset() before it; throws on data that does not parse.
     void save(SaveWriter& w) const;
     void load(SaveReader& r);
-    bool busy() const { return action_.id != 0 || chain_active(); }
+    bool busy() const { return action_.id != 0 || chain_active() || horizon_active(); }
     bool playing() const { return action_.id != 0 && !action_.approaching; }
     uint16_t current() const { return action_.id; }
     // The playing art holds the hero: a walk ordered now is lost (+0x200 bit 0x10).
@@ -282,6 +282,8 @@ public:
     int32_t changed_from(uint32_t creature_id) const;
     // Die lebenden Kreaturen, die diese Kunst gerufen hat (Kennungen), für Darstellung und Tests.
     std::vector<uint32_t> summoned(uint16_t art) const;
+    // The targets the Horizon Slice recorded for its pending tick, in the order it will strike them (tests).
+    std::vector<uint32_t> horizon_targets() const { return horizon_hit_; }
     // Mehrspieler, Host: Wirkung der Kunst eines Spielers auf eine Kreatur (kind wie Combat::ArtEffect::Kind: 1
     // Rückstoß um amount Einheiten in Richtung (dx, dy), 2 Verwirrung und 3 Bekehrung für amount Sekunden). Geprüft hat
     // der Aufrufer.
@@ -396,7 +398,8 @@ private:
         // 1 Held versetzen, 2 Seele heilt (goal: the corpse), 3 Falle landet (type, goal: x and y of the throw),
         // 4 Zwerg, 5 Kreatur rufen, 6 the next leap of the chain lightning (goal: the creature just struck, type:
         // strikes left), 7 a late sound (arg), 8 the Daemon's fire line, 9 a Murkezz Bard chain teleport
-        // (goal: the unique target, type: zero for the first target, arg: the art level)
+        // (goal: the unique target, type: zero for the first target, arg: the art level), 10 the Murkezz Horizon
+        // Slice's damage on the targets it recorded (arg: the art level)
         int kind = 0;
         double x = 0, y = 0;
         int floor = 0;
@@ -626,6 +629,12 @@ private:
     void tick_dark_elf();
     void land_trap(int id, int level, double x, double y, int floor);
     bool run_gladiator(double u, bool end);
+    // Murkezz replacement of the Seraphim's Combat Jump (1017): the Horizon Slice (arts_seraphim.cpp).
+    bool run_seraphim(double u, bool end);
+    void tick_seraphim();
+    void cancel_seraphim();
+    bool horizon_active() const;
+    void mark_horizon();
     // Murkezz Bard replacements (1003 and 1057) and the persistent visuals of 68 and 1057 (arts_bard.cpp).
     bool run_bard(double u, bool end);
     ArtOrder may_make_bard(uint16_t id, const Creature* t) const;
@@ -671,6 +680,7 @@ private:
     std::vector<Bolt> bolts_;
     std::vector<Later> later_;
     std::vector<uint32_t> bard_chain_hit_;  // unique targets already struck by the running Murkezz chain
+    std::vector<uint32_t> horizon_hit_;     // targets the Horizon Slice recorded for its delayed tick, once each
     std::vector<Summon> summons_;
     std::map<uint32_t, Weak> weak_;
     std::vector<Dot> dots_;

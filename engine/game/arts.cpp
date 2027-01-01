@@ -346,8 +346,6 @@ ArtStyle art_style(int id) {
         case 1009:
         case 1064:
             return ArtStyle::ClipOnly;
-        case 1017:
-            return ArtStyle::Jump;
         case 1013:
         case 1054:
             return ArtStyle::Blades;
@@ -777,8 +775,8 @@ ArtOrder HeroArts::make(uint16_t id, uint32_t target, double x, double y, int fl
     const int step_level = combo_.level;  // of a combo step: made at it, whether the art is ready or not
     if (combo_.run && !step_level) return ArtOrder::Busy;
     if (c_.hero_dead() || c_.spells().hero_held()) return ArtOrder::Refused;
-    // A cast chain owns the hero until its delayed teleports are done; it is not replaced by a newer order.
-    if (chain_active()) return ArtOrder::Busy;
+    // A cast chain and the Horizon Slice own the hero until their delayed hits are done; no newer order replaces them.
+    if (chain_active() || horizon_active()) return ArtOrder::Busy;
     if (playing() && !action_.acted) return ArtOrder::Busy;
     if (!combo_.run && !action_.id) combo_.mark = 0;  // the hero was idle (0x542C91)
     update_times();
@@ -871,6 +869,7 @@ void HeroArts::reset() {
     bolts_.clear();
     later_.clear();
     bard_chain_hit_.clear();
+    horizon_hit_.clear();
     summons_.clear();
     kills_seen_.clear();
     zones_.clear();
@@ -944,8 +943,8 @@ void HeroArts::begin(bool at_order) {
 }
 
 bool HeroArts::act(double dt, bool world_tick) {
-    if (chain_active()) {
-        // The delayed chain is saved in later_; tick_bard performs its teleports before this call.
+    if (chain_active() || horizon_active()) {
+        // The delayed chain and the slice's tick are saved in later_; tick_bard and tick_seraphim perform them first.
         s_.game().stop();
         return true;
     }

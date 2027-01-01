@@ -54,7 +54,8 @@ double spell_clip_share(int id) {
 
 bool class_motion(int id, int weapon_class, ArtMotion& m) {
     m = ArtMotion();
-    const bool known = bard_motion(id, weapon_class, m) || gladiator_motion(id, weapon_class, m) ||
+    const bool known = seraphim_motion(id, weapon_class, m) || bard_motion(id, weapon_class, m) ||
+                       gladiator_motion(id, weapon_class, m) ||
                        mage_motion(id, weapon_class, m) || dark_elf_motion(id, weapon_class, m) ||
                        wood_elf_motion(id, weapon_class, m) ||
                        dwarf_motion(id, weapon_class, m) || daemon_motion(id, weapon_class, m) ||
@@ -75,8 +76,8 @@ ArtOrder HeroArts::may_make_special(uint16_t id, const Creature* t) const {
 }
 
 void HeroArts::run_special(double u, bool end) {
-    if (run_bard(u, end) || run_gladiator(u, end) || run_dark_elf(u, end) || run_wood_elf(u, end) ||
-        run_dwarf(u, end) || run_daemon(u, end) || run_vampiress(u, end))
+    if (run_seraphim(u, end) || run_bard(u, end) || run_gladiator(u, end) || run_dark_elf(u, end) ||
+        run_wood_elf(u, end) || run_dwarf(u, end) || run_daemon(u, end) || run_vampiress(u, end))
         return;
     action_.acted = end;  // unbekannte Kunst: nur die Bewegung
 }
@@ -86,6 +87,7 @@ bool HeroArts::cast_special() {
 }
 
 void HeroArts::tick_special(double dt, bool /*world_tick*/) {
+    tick_seraphim();
     tick_bard();
     tick_gladiator();
     tick_mage(dt);

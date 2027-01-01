@@ -113,6 +113,7 @@ void HeroArts::walk_to_action(double dt) {
 
 void HeroArts::cancel_order() {
     cancel_bard();
+    cancel_seraphim();
     end_combo();  // a walk the player orders ends the combo (0x542C6A)
     if (action_.id && action_.approaching) {
         s_.game().walk_backwards(false);
@@ -158,7 +159,7 @@ bool takes_clicks(int id, ArtStyle style) {
 }  // namespace
 
 bool HeroArts::holds_hero() const {
-    if (chain_active()) return true;
+    if (chain_active() || horizon_active()) return true;
     if (!playing() || action_.style == ArtStyle::Shot) return false;
     return action_.fly >= 0 || holds_the_hero(action_.id, action_.acted);
 }
@@ -168,6 +169,7 @@ bool HeroArts::cut_by_walk() {
     if (s_.game().hero().gait == Gait::Stand) return false;
     if (holds_hero()) return false;  // run() stops him again
     cancel_bard();
+    cancel_seraphim();
     finish();
     end_combo();
     return true;
