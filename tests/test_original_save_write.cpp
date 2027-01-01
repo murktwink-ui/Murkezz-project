@@ -1,4 +1,4 @@
-// Spielstände im Format des Originals schreiben (gamedata/original_save_write.h, core/deflate.h). Ohne Spieldaten am
+// Spielstände im Format des Originals schreiben (gamedata/original_save_write.h, re/deflate.h). Ohne Spieldaten am
 // künstlichen Stand aus original_save_fixture.h; mit Daten an den vom Original geschriebenen Ständen unter
 // <spiel>/../oracle/saves (oder SACRED_ORACLE/saves, nie eingecheckt, ohne sie übersprungen). Geschrieben wird nur in
 // den Speicher, nie in einen Ordner des Spiels.
@@ -15,9 +15,7 @@
 
 #include "assets/vfs.h"
 #include "check.h"
-#include "core/deflate.h"
 #include "core/file.h"
-#include "core/inflate.h"
 #include "game/hero_character.h"
 #include "game/original_export.h"
 #include "game/original_load.h"
@@ -27,6 +25,8 @@
 #include "gamedata/original_save_write.h"
 #include "oracle_path.h"
 #include "original_save_fixture.h"
+#include "re/deflate.h"
+#include "re/inflate.h"
 #include "script/interpreter.h"
 
 using namespace sacred;
@@ -75,8 +75,8 @@ Diff diff(const Bytes& a, const Bytes& b) {
 }
 
 bool round_trips(const Bytes& raw) {
-    const Bytes z = zlib_compress(view(raw));
-    const Bytes back = zlib_decompress(view(z), raw.size(), raw.size());
+    const Bytes z = re::zlib_compress(view(raw));
+    const Bytes back = re::zlib_decompress(view(z), raw.size(), raw.size());
     return back == raw;
 }
 
@@ -121,6 +121,16 @@ OriginalSaveEdit full_edit(const OriginalSave& base) {
     if (!base.quests.quests.empty()) e.quest_flags.push_back({0, 0x15u});
     if (base.quests.function_count > 0) e.functions_done.push_back(0);
     return e;
+}
+
+// Experience, gold and level stand twice in a save. The original compares them after loading and kills the hero if they
+// differ (0x46A2D7); the summary of the list has the gold once more.
+void check_hero_copies(ByteView file, const OriginalSave& s, const std::string& at) {
+    const HeroStats& hero = s.hero.data.stats;
+    const auto& copy = s.quests.hero_check;
+    check(copy && copy->experience == hero.experience && copy->gold == hero.gold && copy->level == hero.level,
+          at + "second copy of experience, gold and level like the hero");
+    check(view(section(file, 0xC3)).read<uint32_t>(256) == hero.gold, at + "gold in the summary like the hero");
 }
 
 void check_full_edit(const OriginalSave& base, const OriginalSave& s, const OriginalSaveEdit& e,
@@ -168,7 +178,7 @@ SACRED_TEST(deflate_roundtrip) {
     check(round_trips(Bytes(2, 0)) && round_trips(Bytes(3, 0)) && round_trips(Bytes(4, 7)), "wenige Bytes");
     Bytes zeros(3 << 20, 0);
     check(round_trips(zeros), "3 MiB Nullen");
-    check(zlib_compress(view(zeros)).size() < zeros.size() / 100, "Nullen packen auf unter 1 Prozent");
+    check(re::zlib_compress(view(zeros)).size() < zeros.size() / 100, "Nullen packen auf unter 1 Prozent");
     Bytes noise(300000);
     uint32_t s = 12345;
     for (uint8_t& b : noise) b = uint8_t(xorshift(s) >> 11);
@@ -185,15 +195,15 @@ SACRED_TEST(deflate_roundtrip) {
     std::string text;
     for (int i = 0; i < 4000; ++i) text += "Date[14/ 2/1370] Time[ 8.30] " + std::to_string(i % 17) + "\n";
     const Bytes tb(text.begin(), text.end());
-    check(round_trips(tb) && zlib_compress(view(tb)).size() < tb.size() / 4, "Text");
+    check(round_trips(tb) && re::zlib_compress(view(tb)).size() < tb.size() / 4, "Text");
     // Kopf und Prüfsumme: so, wie das Original sie liest (zlib, Kopf 0x78 0xDA).
-    const Bytes z = zlib_compress(view(tb));
+    const Bytes z = re::zlib_compress(view(tb));
     check(z.size() > 6 && z[0] == 0x78 && z[1] == 0xDA && ((z[0] << 8) | z[1]) % 31 == 0, "zlib-Kopf");
     Bytes bad = z;
     bad.back() ^= 1;
     bool refused = false;
     try {
-        zlib_decompress(view(bad));
+        re::zlib_decompress(view(bad));
     } catch (const std::exception&) {
         refused = true;
     }
@@ -226,6 +236,7 @@ SACRED_TEST(original_save_write_patch) {
     check(original_save_sums_valid(view(out)), "Kopfsummen stimmen");
     const OriginalSave s = read_original_save(view(out));
     check_full_edit(before, s, e, "künstlich: ");
+    check_hero_copies(view(out), s, "künstlich: ");
     bool map = false;
     for (const OriginalSectorMap& m : s.world.maps)
         if (m.id == 2) map = m.entered && m.bits[0] == 0xAB && m.bits[127] == 0xCD;
@@ -239,9 +250,9 @@ SACRED_TEST(original_save_write_patch) {
     const Diff d = diff(ob, oo);
     check(d.count > 0 && d.count < 60 && d.first >= before.hero.marker - 16 && d.last < before.hero.marker + 1229,
           "Objektabschnitt: nur der Strom des Helden weicht ab");
-    // Der Queststand nur an den Stellen der Variable, der Flags und der Funktion.
+    // The quest state only at the variable, the flags and the function (12 bytes) and the hero's second copy (12).
     const Diff q = diff(section(view(base), 0xA1, 0xA1), section(view(out), 0xA1, 0xA1));
-    check(q.count > 0 && q.count <= 12, "Queststand: höchstens 12 Byte");
+    check(q.count > 0 && q.count <= 24, "Queststand: höchstens 24 Byte");
     // Die nicht berührten Abschnitte stehen byte für byte da.
     const AmDirectory db = am_directory(view(base)), dout = am_directory(view(out));
     check(db.entries.size() == dout.entries.size(), "gleiche Abschnitte");
@@ -255,6 +266,48 @@ SACRED_TEST(original_save_write_patch) {
     // Ein zweites Schreiben auf das Ergebnis ändert nichts mehr (der Schreiber ist wiederholbar).
     const Bytes again = write_original_save(view(out), OriginalSaveEdit());
     check(again == out, "Schreiben ohne Änderung auf das Ergebnis gibt dieselbe Datei");
+}
+
+// Three saves of the original with the amount its inventory shows in the picture of the same name (scenario
+// save-gold.txt): before a sale, after it, after a purchase.
+SACRED_TEST_DATA(original_save_gold_samples) {
+    const std::pair<const char*, uint32_t> samples[] = {
+        {"gold-1-before.PAK", 52}, {"gold-2-sold.PAK", 252}, {"gold-3-bought.PAK", 121}};
+    for (const auto& [name, gold] : samples) {
+        const std::string path = sacred::test::native_oracle_path(game_dir, std::string("s7-gold/") + name, __func__);
+        if (path.empty()) continue;
+        const Bytes file = read_file(path);
+        const OriginalSave s = read_original_save(view(file));
+        const std::string at = std::string(name) + ": ";
+        check(s.hero.data.stats.gold == gold, at + "gold as in the picture");
+        check_hero_copies(view(file), s, at);
+    }
+}
+
+// Any amount of gold comes back as written, in every place the original keeps it.
+SACRED_TEST(original_save_write_gold) {
+    const Bytes base = synthetic_save();
+    for (const uint32_t gold : {0u, 1u, 19u, 52u, 5000u, 20052u, 0x7FFFFFFEu}) {
+        OriginalSaveEdit e;
+        e.hero.gold = gold;
+        const Bytes out = write_original_save(view(base), e);
+        const OriginalSave s = read_original_save(view(out));
+        const std::string at = std::to_string(gold) + " gold: ";
+        check(s.hero.data.stats.gold == gold && s.hero.data.stats.experience == 450, at + "read back");
+        check_hero_copies(view(out), s, at);
+    }
+    // A base save whose copy is already wrong (exports before SAC-7767) is repaired by the next export.
+    Bytes quests = section(view(base), 0xA1, 0xA1);
+    set32(quests, read_original_save(view(base)).quests.hero_check_at + 4, 0);
+    std::vector<Part> parts;
+    for (const AmEntry& entry : am_directory(view(base)).entries) {
+        const ByteView disk = view(base).sub(entry.offset, entry.disk);
+        parts.push_back({entry.tag, entry.tag == 0xA1 ? packed(quests) : Bytes(disk.begin(), disk.end()), entry.size});
+    }
+    OriginalSaveEdit e;
+    e.hero.gold = 7;
+    const Bytes repaired = write_original_save(view(container(parts)), e);
+    check_hero_copies(view(repaired), read_original_save(view(repaired)), "repaired: ");
 }
 
 // The combos of the hero stand behind the arts and come back as written.
@@ -339,6 +392,7 @@ SACRED_TEST_DATA(original_save_write_files) {
         check(live.hero.data.stats.experience == (killed ? 50u : 0u), at + "Erfahrung des Helden im Stand");
         check(live.hero.data.stats.gold == (std::strcmp(name, "GAME00-tuer.PAK") == 0 ? 52u : 0u),
               at + "Gold des Helden im Stand");
+        check_hero_copies(view(file), live, at);
         // Ohne Änderung kommt dieselbe Datei heraus: Behälter, Plätze, Größen und Summen.
         const Bytes same = write_original_save(view(file), OriginalSaveEdit());
         check(same == file, at + "ohne Änderung byte für byte dieselbe Datei");
@@ -363,6 +417,7 @@ SACRED_TEST_DATA(original_save_write_files) {
         check(original_save_sums_valid(view(out)), at + "Kopfsummen stimmen");
         const OriginalSave s = read_original_save(view(out));
         check_full_edit(before, s, e, at);
+        check_hero_copies(view(out), s, at);
         if (!e.maps.empty()) {
             bool map = false;
             for (const OriginalSectorMap& m : s.world.maps)
@@ -375,7 +430,7 @@ SACRED_TEST_DATA(original_save_write_files) {
         check(d.count > 0 && d.count < 60 && d.first >= before.hero.marker - 16 && d.last < before.hero.marker + 1229,
               at + "Objekte: nur der Strom des Helden weicht ab");
         const Diff q = diff(section(view(file), 0xA1, 0xA1), section(view(out), 0xA1, 0xA1));
-        check(q.count > 0 && q.count <= 12, at + "Queststand: höchstens 12 Byte");
+        check(q.count > 0 && q.count <= 24, at + "Queststand: höchstens 24 Byte");
         // Alles Übrige (Behälter 0x8D, Engine, Welt der Sektoren bis auf die Karte, Blut, Regionen, Seiten, Partikel
         // 0xA2, Ansichten, Wetter, Statistik) steht unverändert da.
         const AmDirectory db = am_directory(view(file)), dout = am_directory(view(out));
@@ -443,6 +498,7 @@ SACRED_TEST_DATA(original_save_export_session) {
     check(back.hero.data.stats.gold == c.inventory().gold() && back.hero.data.stats.experience == c.experience() &&
               back.hero.data.stats.level == uint16_t(c.level()),
           "Gold, Erfahrung, Stufe");
+    check_hero_copies(view(out), back, "export: ");
     check(back.hero.health == c.health() && back.hero.max_health == c.max_health(), "Leben");
     check(std::fabs(back.hero.x - hero.x) < 1 && std::fabs(back.hero.y - hero.y) < 1 && back.hero.floor == hero.floor,
           "Lage");

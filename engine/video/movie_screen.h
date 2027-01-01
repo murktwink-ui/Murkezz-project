@@ -21,6 +21,16 @@ namespace sacred {
 class Renderer;
 class Window;
 
+// The two places the original gives a film (Movie_PlayLoop 0x6A0EA0).
+enum class FilmPlacement : unsigned char {
+    Stretched,  // COMPAT_VIDEO has a value in Settings.cfg (the GOG release ships 1): the whole picture on the screen
+    Shifted,    // without one: the picture lies at (0,0) of a black 1024x512 surface and the texels (1,33)-(639,511)
+                // cover the screen, so it sits higher and loses its top 33 rows
+};
+
+// Draws one picture of a film, letterboxed into the screen (between begin_frame and end_frame, clear colour black).
+void draw_film(Renderer& r, TextureId tex, FilmPlacement placement);
+
 class MovieScreen {
 public:
     MovieScreen(Renderer& r, Window& w);
@@ -36,6 +46,7 @@ public:
     bool update();
     // Zeichnet das aktuelle Bild eingepasst (zwischen begin_frame und end_frame, Löschfarbe schwarz).
     void draw();
+    void set_placement(FilmPlacement p) { placement_ = p; }
     void stop();
 
     // Außerhalb des Original-Modus überspringt auch Enter (das Original: nur Esc, Leertaste, Maustasten).
@@ -60,6 +71,7 @@ private:
     bool skipped_ = false;
     bool enter_skips_ = false;
     bool input_ = true;
+    FilmPlacement placement_ = FilmPlacement::Stretched;
     bool armed_ = false;  // alle Tasten zum Überspringen einmal losgelassen
 };
 

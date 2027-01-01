@@ -6,6 +6,8 @@ Weitere Abschnitte in eigenen Dateien:
 
 - [hud/questbuch-karten.md](hud/questbuch-karten.md): "Questbuch", "Karten"
 - [hud/zusatzfunktionen.md](hud/zusatzfunktionen.md): "Punkte verteilen (Karte 3717)", "Gegenstandsvergleich im Tooltip (Karte 3346)", "Lootfilter für die Namen am Boden (Karte 3348)", "Fenster der gemeinsamen Truhe (Karte 3349)", "Cheats im internen Menü (#3747, #3795)"
+- [hud/inventar.md](hud/inventar.md): "Schnittstelle des Inventars", "Regeln des Inventars", "Werte des Helden", "Bilder der Gegenstände", "Händlerfenster", "Reiter des Inventars (21.12.2026, Karte 5569)", "Combos page and combat master (2026-12-23, card SAC-6007)"
+- [hud/layout.md](hud/layout.md): "Layout", "Töne der Oberfläche", "Minikarte (Engine, Karte 3350)", "Hohe Auflösungen (15.12.2026, #4012)"
 
 ## Quellen und Kennzeichnung
 
@@ -34,123 +36,6 @@ Weitere Abschnitte in eigenen Dateien:
 | `tests/test_hud.cpp` | 6 Fälle, siehe unten |
 
 Abhängigkeiten: `engine/game/hero_*` braucht `rules` und `gamedata`, keine Windows-Header. `engine/hud` braucht `ui` (Schriften, `Ui`), `gfx`, `model`, `gamedata`, `game`, `interact` (nur der Adapter). `Hud::frame` läuft ohne Renderer (nur Logik), so prüft der Test den Ablauf ohne Fenster.
-
-## Schnittstelle des Inventars
-
-Für Speichern (Meilenstein 13), Kisten und Beute (Paket interact) und Kampf. Die Sitzung hält den Helden: `game::GameSession::character()` (ab Ladeschritt 1, `has_character()`).
-
-```cpp
-game::HeroCharacter& hero = session.character();
-hero.give_item(type, &values);            // Kiste, Beute: erste freie Stelle spaltenweise, 0 ohne Platz
-game::HeroInventory& inv = hero.inventory();
-inv.add_item(make_inventory_item(gd, type, &values));      // dasselbe mit eigenem Gegenstand
-inv.add_item_at(item, x, y); inv.add_equipped(item, slot); // Laden eines Spielstands (Kennung bleibt)
-inv.remove(id, &out);                     // herausnehmen (Händler, Wegwerfen, Verbrauch)
-inv.pick_up(id); inv.drop_at(x, y); inv.equip_held(slot, hero.requirements());
-inv.equip_from_backpack(id, who); inv.unequip_to_backpack(slot); inv.stow_held();
-inv.add_gold(n); inv.spend_gold(n); inv.gold();
-inv.items(); inv.backpack().items(); inv.worn(); inv.held();  // alles für den Spielstand
-hero.refresh();                           // nach Änderungen: Werte neu (Leben bleibt), sonst tut es die Oberfläche
-hero.add_experience(xp); hero.set_health(h);
-```
-
-- Jeder Gegenstand (`game::InventoryItem`) trägt Kennung, Typ, Kategorie, Waffenart, Größe, `ItemValues`, gesockelte Sätze und den Namensschlüssel. Kennungen der Vorlage bleiben (die Klinge der Seraphim ist Objekt 18 wie in `Hero01.ptx`), neue zählen ab `0x10000`.
-- Orte: Rucksack, einer der 19 Plätze (`rules::EquipSlot`, die Hände 12 und 13 eingeschlossen) oder der Zeiger. `place_of(id)` sagt, wo.
-- `revision()` zählt jede Änderung; `HeroCharacter::refresh()` rechnet nur dann neu.
-- Ergebnis jeder Handlung: `game::InventoryResult` (`Ok`, `NoRoom`, `Blocked`, `WrongSlot`, `WrongClass`, `Level`, `Attribute`, `Skill`, ...).
-- Interaktion: `hud::HeroItemSink` gibt `take_item` an `give_item` und Goldhaufen sowie `take_gold` (AddGold der Skripte) an die Börse; `app/game_shell.cpp` setzt ihn mit `Interaction::set_sink`, sobald die Sitzung entsteht. Ohne Helden (vor Ladeschritt 1) bleibt ein Gegenstand liegen.
-
-## Regeln des Inventars
-
-| Regel | Herkunft |
-|---|---|
-| Rucksack 20 x 8, Größe je Typ aus Weapon.pak `+0x1C`/`+0x1D` oder nach Kategorie (`rules::item_footprint`, `0x428D60`) | inventory.md §3; belegt an den Vorlagen (`hud_hero_template`: drei Tränke 5171 in Spalte 0, Fackel 5633 1 x 2 darunter) |
-| Hinzufügen an die erste freie Stelle spaltenweise (Modus 0, `0x5DABA0`) | inventory.md §3; belegt (Vorlage, Test `rules_equipment_inventory`) |
-| Ablegen: frei, oder Tausch mit genau einem Gegenstand, zwei oder mehr gesperrt (`0x5DB0D0`, `0x6C0150`) | inventory.md §3, vermutet; Test `hud_inventory_logic` |
-| Zelle eines Klicks mit gehaltenem Gegenstand: Zelle unter dem Zeiger weniger 8 w (gerade) bzw. 16 w - 16 (ungerade) (`0x655580`, `0x655810`) | inventory.md §6, vermutet |
-| Anlegen nur, wenn der Held darf (Klassenbits, Waffenart, Stufe `+0x14`, Attribute `+0x15` bis `+0x18`, Fertigkeit; `0x54ABE0`) und der Platz die Kategorie nimmt (`0x43EFC0`); der alte Gegenstand kommt an den Zeiger | inventory.md §4, `rules::check_requirements`, `rules::slot_accepts`, `rules::class_may_wield` |
-| Rechtsklick im Rucksack: erster freier passender Platz, sonst erster passender; der alte Gegenstand geht in die frei gewordene Zelle (Ereignis `0x2C` Art 1 und 3) | inventory.md §3 und §4, vermutet |
-| Rechtsklick auf einen getragenen Gegenstand: erste freie Stelle, dann ab (Art 2) | inventory.md §4, vermutet |
-| Picked up from the world (`0x558080`, SAC-6094): a usable item (`0x54ABE0`) goes straight on. A weapon only while both hands are empty, anything else into the first of the 19 slots, hands excluded (`0x43F3B0`), that takes it (`0x43EFC0`) and is empty or holds a stock piece (`Items.pak` flag `0x2000000`, `0x426550`), which is destroyed (`0x555E00`); else the backpack. So a shield always goes to the backpack. Not read: the creature flags `0x600000` in `+0x200` that switch this off. | disassembly; `HeroInventory::equip_picked`, tests `inventory_pickup_slots`, `inventory_pickup_rules`, `inventory_pickup_helmet` |
-| Plätze je Klasse (Seraphim mit Flügeln, ohne Handschuhe und Beinschienen; Zwerg mit Kanone ...) | inventory.md §4 Tabelle; Test `hud_layout_clicks` prüft, dass die Tabelle der Lage und `rules::class_has_slot` dieselben Plätze haben |
-| Zweihändige Waffe rechts macht die linke Hand frei (und umgekehrt) | eigene Festlegung; das Original führt die Hände über die fünf Waffensätze der Leiste (inventory.md §5) |
-| A click into the world with an item on the pointer throws it down: middle of the free cell next to the hero, first the one towards the click, at his feet if all eight are closed. With a creature or object under the pointer nothing happens | `0x617683` to `0x6176CE`, `0x611620`; `hud::throw_held`, `Interaction::throw_down`, tests `hud_throw_asked` and `hud_throw_held`; the flight is missing, the item lies there at once |
-| Inventar schließen mit gehaltenem Gegenstand: zurück in den Rucksack | eigene Festlegung; im Original bleibt er am Zeiger (inventory.md §1) |
-| Trankgürtel: Flasche k zeigt ihre Farbe, solange ein Trank der Gürtelart k im Rucksack liegt; Klick oder Leertaste trinkt den ersten Zeile für Zeile (`0x5DA8C0`); Heiltrank nur unter vollem Leben (`rules::drink_healing`) | inventory.md §7; die Wahl des Heiltranks nach fehlendem Leben ist nicht nachgebaut (der erste wird getrunken); andere Tränke ohne Wirkung (nicht verbraucht) |
-| Gold steht nur im Statistikfenster (letzte Zeile) | inventory.md §8 |
-
-## Werte des Helden
-
-`HeroCharacter` nimmt die Vorlage der Klasse (`Templates/Hero0*.ptx`), baut daraus mit `rules::sheet_from_template` den Bogen, legt die Gegenstände der Vorlage über ihre Objektkennungen in Ausrüstung (`0xC7` @435) und Rucksack (`0xCA`) und rechnet `rules::compute_hero_block` mit den getragenen Wertesätzen. Belegt (`hud_hero_template`): für alle acht Klassen gleich der direkten Rechnung aus `engine/rules`; die Seraphim mit Leben 119, A 28, D 26, Waffe 30-33 (29,79 bis 32,63 gerundet), Gold 0 (die Vorlage trägt 5.000, ein neues Spiel beginnt ohne, `docs/module-savegame.md`). Ablegen der Klinge senkt den Schaden auf den unbewaffneten, Anlegen bringt 32,63 zurück, das Leben bleibt. 300 Erfahrung geben Stufe 2 mit vollem Leben, einem Attributpunkt und zwei Plätzen je Seite der Leiste.
-
-Statistikfenster (`hud::stats_view`, character.md "The window"): Stufe, Erfahrung, Ende der Stufe X(L), Leben, Erfahrung bis zur Stufe, A und D (abgeschnitten), Waffenschaden als Summe der Arten (gerundet), Widerstand als Summe floor(r + 0,5), Gold, sechs Attribute (blau, wenn Gegenstände sie heben), Fertigkeiten mit Stufe. Nicht gezeigt: Trefferchance gegen den letzten Gegner, Schaden der gewählten Kunst, Überlebensbonus (gibt es noch nicht im Spiel).
-
-Tooltip eines Gegenstands (`hud::item_tooltip`, inventory.md §9 vereinfacht): Name in der Farbe der Qualität, falsche Klasse rot, Preis (Verkaufspreis ohne Handelsfertigkeit, `rules::item_worth` und `rules::sell_price`; belegt: Trank 125, Klinge 200, wie OpenSacred es am Original sah), Schaden mit den Faktoren des Helden bzw. Schutz, Stufe, A, D, Schaden je Art in der Farbe der Art, Anforderungen (rot, wenn nicht erfüllt), Widerstände, bei Heiltränken die Heilung in Prozent und der Hinweis auf die rechte Taste. Nicht nachgebaut: Setname, Questzeile, Verlangsamung, Bonuszeilen, Sockelzeile.
-
-## Layout
-
-Alle Lagen in virtuellen Pixeln der 1024 x 768-Fläche, dort deckungsgleich mit dem Original. Auf anderen Schirmen bleibt jede Gruppe an ihrem Rand (eigene Festlegung): Leiste `Anchor::Bottom`, Bildnisspalte und Statistik `Anchor::TopRight`, Rucksack `Anchor::BottomLeft`, Ausrüstung `Anchor::TopRight` (eine Spalte mit der Statistik: unten verankert schob sie sich bei Faktor 2 auf 1440 Zeilen unter die Gold-Zeile, Test `hud_layout_no_overlap`). Maßstab wie die Menüs (`fe_->ui_scale`, Einstellung `ui_scale` in `sacred.ini`).
-
-| Teil | Lage | Herkunft |
-|---|---|---|
-| Plätze je Seite | 1, 2 ab Stufe 2, 3 ab 8, 4 ab 16, 5 ab 30 (`0x95703C`) | interface.md; Test |
-| Waffenplatz i | (394 + 66 (i - n), 691), 64 x 64; Grund 515 gewählt, 635 sonst; Ring 103 gewählt, 102 sonst | interface.md, dort gemessen; belegt durch das Bild des Originals (VRN2OlSrp4s, Stufe 2: zwei Plätze an derselben Stelle) |
-| Kunstplatz i | (640 + 66 i, 691); Platz 0 mit dem kräftigen Bild der ersten Kunst der Vorlage (Waffenkunst vor Zauber), sonst 479 bzw. 635 | interface.md; welche Kunst im Platz liegt, ist vermutet (die Plätze stehen in `0xCA` hinter dem Raster, nicht gelesen) |
-| Schiene | Enden 5 bei (362 - 66 n, 747) und 8 bei (570 + 64 n, 747), Mittelstücke 6/7 links bis 397, 9/10 rechts ab 570 + 64 n - 64 | interface.md; Wahl der Mittelstücke mit eigenem Zufall statt `rand()` |
-| Gehäuse 11 | (397, 680), 231 x 87 | interface.md, gemessen |
-| Scheibe | Viereck ±27,5 gedreht um Minuten · 0,004363323, als Ellipse 110 x 55 um (513, 710,5), Runenring darüber ungedreht | interface.md; Uhr: `game/clock.h`, Start 08:00, 24 Spielsekunden je Sekunde (übernommen, daynight.md) |
-| Knöpfe | Inventar (399, 705), Optionen (434, 729), Karte (558, 729), Buch (594, 705) zu 34 x 34; Einsammeln (496, 743) 36 x 26; gedrückt das Bild darunter | interface.md, gemessen |
-| Gürtel | (435, 667), (465, 653), (497, 649), (530, 653), (560, 667), 32 x 32 | interface.md, gemessen |
-| Kompassnadel 101 | dreht um (512, 710) zur neuesten offenen Hauptquest: φ = atan2(dx − dy, −(dx + dy)) mit der Richtung vom Helden zum Ziel in Welteinheiten | interface.md "The compass" (`0x6E3F70`), am Start gegen das Orakel (Novizin, Nadel deckungsgleich) |
-| "+" der Boni | Bild 110 bei (1000, 34), 16 x 16 | interface.md, im Orakel am Start zu sehen; seine Liste fehlt |
-| Mausfläche der Leiste | x 384 - 80 n bis 640 + 80 n, y 676 bis 768 | interface.md |
-| Lebensring | (932, 16), 96 x 108; grau 42 über die oberen g = floor(97 (1 - f) + 11) Zeilen, darunter rot 41 | interface.md, gemessen; Test |
-| Bildnis | (941, 34), 64 x 71 auf 64 x 74 gestreckt; 1255 Seraphim, 1257 Gladiator, 1256 Kampfmagier, 1260 Dunkelelf, 1261 Waldelfe, 1259 Vampirin, 1438 Zwerg, 1437 Dämonin | interface.md (`0x435D30`); Bildnummern selbst in der Tabelle geprüft |
-| Erfahrung | Rahmen 66 bei (940, 122) 73 x 10, Füllung 67 bei (940, 124), Breite floor(73 e) | interface.md, gemessen |
-| Inventar | Fenster (0, 388) 640 x 256, Raster ab (0, 392), Zellen 32, Grund 165, Tönung Alpha `0x40`: Gegenstand blau, frei grün, Tausch lila, passt nicht oder nicht benutzbar rot | inventory.md §2 und §3 |
-| Reiter | Bild 108 über dem Fenster, Breite Text + 44, mindestens 128 | inventory.md §2; Höhe der Reiter geschätzt; klickbar seit 21.12.2026 (Karte 5569) |
-| Ausrüstung | Fenster (656, 388) 256 x 256, Ornament 376 mit Alpha `0x9F`, Rahmen je Platz (146 Helm ... 164 Flügel, 1611 Kanone) an den Ecken der Tabelle in inventory.md §4; Rahmen weiß, mit gehaltenem Gegenstand grün oder rot | inventory.md §4 |
-| Statistik | Fenster (656, 0) 256 x 388, Grund 376 und 380 mit `0x9FFFFFFF`, Schließen 132 bei (242, 10), Kopfleiste 1605/1604 bei (9, 49), Trennlinien `0xFFAC8A67` bei 48, 222, 263, 305, 365, Zeilen bei 24, 67/69 + 19 i, 181, 200, 222, 241, 264, 283, 306, 325, 344, 365 | character.md; Grundlinie je Zeile (Oberkante + 15) geschätzt, belegt durch das Bild des Originals (Zeilen decken sich) |
-| Tooltip | Grund schwarz Alpha 0,5, Rand 21/34/55, Zeilen zu 20 Pixeln ab 4 Pixel innen, 16 Pixel vom Schirmrand; Gegenstand rechts neben seinem Rechteck, Knopftexte mittig 20 über dem Knopf | interface.md "The tooltip" |
-| Mauszeiger | `MOUSE_MAIN.TGA` 64 x 64 bei Maßstab 1, Spitze am Punkt; mit gehaltenem Gegenstand dessen Bild mittig am Zeiger, ohne Pfeil | cursor.md, inventory.md §6; Windows-Zeiger im Spiel ausgeblendet |
-
-Tasten: I öffnet und schließt Inventar, Ausrüstung und Statistik zusammen (inventory.md §1); C nur die Statistik (eigene Ergänzung, das Original hat keine Taste dafür); Esc schließt zuerst offene Fenster, erst dann öffnet es das Esc-Menü (eigene Festlegung nach der Reihenfolge des Originals für das Hilfefenster, interface.md "The help screen"); Leertaste trinkt einen Heiltrank (inventory.md §7). Der Knopf Optionen öffnet das Esc-Menü; Der Knopf Buch öffnet das Questbuch; Karte und Einsammeln melden nur, dass ihr Fenster fehlt.
-
-## Töne der Oberfläche
-
-`HudFrame::sounds`, gespielt in `app/game_shell.cpp` (übernommen, `sound.md` "Items, gold and levels" und "(14, 2)", dort am Original mitgeschnitten):
-
-| Anlass | Ton |
-|---|---|
-| Gegenstand ins Raster oder in einen Platz gelegt | nach Kategorie (`put_sound`): Stoff 7116, Ring 7007, Trank 7019, Schild 7115, Schlüssel 7114, Buch 7107, Helm 7113, Amulett 7020, sonst Metall 7005 |
-| Waffensatz nehmen oder belegen | 7005 |
-| Heiltrank getrunken | 7003, 7001 oder 7008 (Original: `rand() % 3`, `0x5CAA60`), dann 7006 |
-| Knopf der Leiste | 7000 |
-| Inventar von Hand geöffnet | 7112 |
-
-Aufnehmen an den Zeiger ist im Original stumm, hier ebenso. Fehlt: Ton beim vergeblichen Ablegen (7004), die übrigen Fensterseiten.
-
-## Bilder der Gegenstände
-
-Jeder Gegenstand wird aus seinem Modell gerendert (`Items.pak +0x37` in `models.pak`), gedreht nach den Inventarwerten seines Weapon.pak-Satzes (`+0x04`, `+0x08`, `-(+0x0C)`, Reihenfolge X, Y, Z wie `0x434270` in inventory.md), mit dem Software-Rasterer von `engine/model` in ein Bild von w x h Zellen bei der Pixelgröße der Zelle auf dem Schirm, einmal je Typ und Größe, höchstens acht neue je Bild. Abweichungen (eigene Festlegung): eingepasst statt Maßstab 1 und Verschiebung `+0x10`/`+0x18`; sehr ferne Perspektive statt orthografisch; der rechtshändige Rasterer blickt von +Y, das Bild wird gespiegelt, damit X wie im Original nach rechts zeigt. Belegt (`hud_item_pictures`): Klinge 7901, Trank 5171, Fackel 5633, Rüstung 4004, Zweihänder 1726 haben sichtbare, nicht schwarze Bilder.
-
-**Textur** (08.12.2026, Karte 3682): jeder Durchgang nimmt die Textur des Typs (`Items.pak +0x08`), die des Modells nur, wenn der Typ keine hat (`0x40F0A7` bis `0x40F0FA`, gelesen über `0x4262B0`). Viele Modelle nennen Texturnamen, die es nicht gibt, und blieben ohne diese Regel weiß; Typen mit demselben Modell unterscheiden sich allein durch sie (Fall in `hud_item_pictures`).
-
-**Waffenplatz der Leiste** (06.12.2026, Karte 3413): wie das Original (`0x6E29E0` über `0x40E9C0`) orthografisch im Maßstab des Satzes, unbeleuchtet (`0x40EFEC`), der Ursprung des Modells bei Ecke des Platzes + (Zellen · 16 − Byte `+0x14`/`+0x15` + 2 bzw. 5) (`0x434480`), zwei Waffen 8 Pixel auseinander. Der Rahmen der Modelle spiegelt die y-Achse der Dateien: die Drehungen um X und Z laufen fürs Bild andersherum, Blick von -Y. Belegt am Schwert der Seraphim im Orakel (`s6-gog`). Die Bilder im Rucksack laufen noch den alten Weg und dürften deshalb kopfstehen (S10, ungeprüft).
-
-## Händlerfenster
-
-`engine/hud/merchant_window.h/.cpp` (Fenster), `engine/hud/trade_screen.h/.cpp` (Verbindung zu Interaktion und Inventar), Tests in `tests/test_trade.cpp`.
-
-- Ansprechen öffnet Inventar, Ausrüstung, Statistik und das Händlerfenster; schließt das Inventar (I, Esc, Knopf), endet der Handel. Ein Klick in die Welt beendet ihn auch (eigene Festlegung).
-- Lage in virtuellen Pixeln, oben links verankert: Fenster 640 x 336 (`0x6DB9B0`, belegt), drei Reiter (Texte 1057 bis 1059, Bild 108), Seite 16 x 9 Zellen zu 32 ab (0, 52), rechts die Leiste mit Bildnis und Text 1197. Lage der Rahmenstücke und des Bildnisses angenähert (vermutet).
-- Zellen wie im Rucksack blau, rot für Unbenutzbares, gelb für das, was mehr kostet als das Gold. Tooltip einer Ware mit dem Kaufpreis.
-- Linksklick auf Ware: Rückfrage (Texte 1000, 1055, 1004, Knöpfe 1034 und 1035) oder Hinweis zu Gold (1002) bzw. Platz (1190); Rechtsklick kauft sofort. Gegenstand am Zeiger auf die Seite: Rückfrage zum Verkauf (1001), Nein lässt ihn am Zeiger. Umschalt und Linksklick im Rucksack verkauft sofort. Solange gefragt wird, nimmt nichts anderes Eingaben an; Esc antwortet Nein (eigene Festlegung).
-- Töne: 7109 beim Zeigen, 7100 bei Kauf und Verkauf (Nummern nicht an der Exe nachgeprüft, vermutet). Ebenso nicht nachgeprüft: Umschalt-Klick im Rucksack.
-
-## Minikarte (Engine, Karte 3350)
-
-Kein Teil des Originals: Einstellung `minimap` (Vorgabe 0, internes Menü Reiter Spiel, Launcher), nie im Original-Modus. `draw_minimap` (`engine/hud/overview_map.cpp`) zeichnet mit der Lupe der Übersichtskarte (`draw_lens`, halber Maßstab) ein Fenster 208 x 156 bei (800, 112) oben rechts unter dem Porträt: Boden aus `MINIMAP<x><y>`, Kriegsnebel, Kreaturen, Questzeichen ohne Titel, Held in der Mitte. Verdeckt, solange Übersichts- oder Weltkarte, Inventar oder Questbuch offen sind. Klicks gehen durch auf die Welt. Zoomstufen und andere Lagen gibt es nicht.
 
 ## Tests (`tests/test_hud.cpp`)
 
@@ -196,11 +81,23 @@ Quellen, nur angesehen, nicht im Repo: das deutsche Let's Play https://www.youtu
 | Teil | Ergebnis |
 |---|---|
 | Leiste | belegt: Scheibe, Gehäuse, Knöpfe, Gürtel, Waffen- und Kunstplatz mit Ringen liegen auf beiden Bildern an denselben Stellen wie in der Engine (Ausschnitte nebeneinander, auf etwa einen Pixel); das Steam-Bild zeigt wie die Engine auf Stufe 1 je einen Platz |
-| Statistikfenster | belegt: Name, Stufe, Kopfleiste, Fertigkeiten, Leben, Erfahrung, A, D, Waffe, Künste, Widerstand und Gold stehen in denselben Zeilen und Spalten. Abweichung: das Original zeigt rechts von A und D "Treffer" mit der Trefferchance und das Bildnis des letzten Gegners, dazu den Schaden der Kunst; fehlt hier |
+| Statistikfenster | belegt: Name, Stufe, Kopfleiste, Fertigkeiten, Leben, Erfahrung, A, D, Waffe, Künste, Widerstand und Gold stehen in denselben Zeilen und Spalten. "To Hit" and the damage of the combat art since 30.12.2026, see "Statistics window: To Hit and Combat Arts" |
 | Ausrüstung | belegt: Rahmen des Dunkelelfen an denselben Stellen (Tabelle inventory.md §4), Ornament gleich |
 | Inventar | belegt: Reiter, Raster und rechter Rand an derselben Stelle. Abweichung: das Raster des Originals ist dunkler (die Welt scheint gedämpft durch), die Linien der Engine sind heller; die Kanten oben und unten sind im Original glatter (Lage der Randstücke ohne ihre Anker aus der Tabelle geschätzt) |
 | Bildnis und Ring | belegt: Lage gleich |
 | Sicht | Abweichung: das Original verschiebt die Kamera beim Öffnen der Ausrüstung um (100, 40) (Ereignis `0xD`, inventory.md §1), die Engine nicht |
+
+## Statistics window: To Hit and Combat Arts
+
+Read in the exe on 2026-12-30 (draw `0x6A9F20`), compared with the recording `s7-laden/b7.png` (`hud_stats_inventory_vs_oracle`). Every row is there also with the value 0: "To Hit 0%", "0-0", the skill points "0" beside the header.
+
+- **To Hit** (text 1117 at y 264, the value `%d%%` below it at y 283): the hero's chance `A / (A + D)` against the foe he **killed last**, at most 100 and cut (`0x424000`, curve `0x43EEE0`). `D` is the foe's defence at its death (`0x56AA90`: with the share of the difficulty, the factor of a boss or champion), cut to a whole number. The record of a kill is made by `0x424250`, for the kills of the hero and of his followers; the latest of the 16 records of the statistics at `+0x30A4` counts (`0x424700`), its `D` stands at `+0x1E`. Before the first kill the window shows 0 %. The chance uses the hero's `A` of now, so it rises with him.
+- Evidence: the save `GAME00-kampf.PAK` of the original (section `0x9B`, the records come first) holds the thief 313 with `D` 12 and the chance 70 that the original worked out itself: 28 / (28 + 12) (`hud_stats_to_hit`). The engine keeps the foe in `HeroCharacter::last_foe`, reads it from saves of the original and stores it in its own (section `LFOE`).
+- **Combat Arts** (text 1089, y 325, `0x6A6550`, engine `game/shown_damage.cpp`): the damage of the art in the selected slot at its level with the items' bonus. A weapon art: the ends of the weapon times the factor of the art, plus 0.5 for each kind, the sum plus 0.5, cut; a spell: its kinds times the factor of the spells, cut. `-` for zero is in the code but never shows, because 0.5 is added before the test: without an art the line reads `0-0`, with an art that deals no damage `2-2`. The Seraphim's 1071 at level 1 gives 26-28 as in the recording.
+- **Weapon** (y 306, `0x563FD0`, `0x6AB5A0`): with two weapons, or with the fixed weapon of the Dark Elf, the Daemon or the Vampiress in the right hand (class 0), half the damage; each kind is rounded by itself, then summed. The Dark Elf begins with 11-19 (`hud_stats_damages`).
+- The icons of the kinds (`0x6A7140`) begin with the physical one at x 154 and go left.
+- `Gold`: centred by the width of `%s %8d` (`0x9E0470`), drawn with one space.
+- Not built: the portrait of the last foe and the survival bonus in both damage lines ([abweichungen.md](abweichungen.md)). In multiplayer a guest's To Hit does not follow his kills, the host does not say who killed.
 
 ## Abweichungen vom Original
 
@@ -218,7 +115,7 @@ Quellen, nur angesehen, nicht im Repo: das deutsche Let's Play https://www.youtu
 ## Offene Punkte
 
 - Waffensätze 2 bis 5 mit Tasten 1 bis 5, Kunstplätze aus `0xCA` lesen, Bearbeitungsmodus der Leiste.
-- Trefferchance, Schaden der Kunst, Bonusliste; Beschreibung eines Attributs unter dem Zeiger; Pulsieren des "+" nach dem Aufstieg.
+- Trefferchance, Schaden der Kunst, Bonusliste; Beschreibung einer Fertigkeit oder eines Attributs unter dem Zeiger; Pulsieren des "+" nach dem Aufstieg.
 - Einsammeln (Fenster fehlt). Schmiedefenster: module-smith.md.
 - Wahl des Heiltranks nach fehlendem Leben, Wirkung der übrigen Tränke.
 - Tooltip vollständig (Set, Bonuszeilen, Sockel, Verlangsamung), Sockelsymbole im Raster.

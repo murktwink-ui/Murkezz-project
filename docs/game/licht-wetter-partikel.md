@@ -76,7 +76,7 @@ Eigene Festlegungen (Annahmen, wo nichts gelesen ist):
 - Nebel: Kachelgröße 1.024 und 768 Pixel (bei 768 Zeilen), Mitführung der Kamera zu 0,5 und 0,75 und das Kacheln mit Vierecken statt einer Textur mit Wiederholung sind geschätzt. Die Textur steht nicht in einer Seite mit Wiederholung, darum Kacheln.
 - `SPARK03` hat Alpha gleich Rot, das Original addiert ohne Alpha. Die Flocken laden eine eigene Kopie der Textur mit Alpha 255 (`TexturePages::upload` unter dem Schlüssel `0xFFFF0003`), damit `BlendMode::Additive` dasselbe rechnet.
 - Der Ton des Regens läuft über `Soundtrack::loop_sound` (Probe 205, Lautstärke Tropfen / 3.000 mal 0,8), ein Neuanlauf nach dem Ende der Probe.
-- Fest eingestellt: `-weather rain|fog|snow|none` mit `:Stärke` (Vorgabe 60), im Launcher auf dem Reiter Try (Feld "Weather"), und der Skriptbefehl `weather ART [N]` (`engine/flow/script.h`). Festes Wetter steht sofort und hält über Sektorwechsel.
+- Fest eingestellt: `-weather rain|fog|snow|none` mit `:Stärke` (Vorgabe 60), als Entwickler-Schalter über `-set -weather=<value>` oder per `tools/try.py`, und der Skriptbefehl `weather ART [N]` (`engine/flow/script.h`). Festes Wetter steht sofort und hält über Sektorwechsel.
 
 Offen: Gewitter (Regen über 75, Blitz und Donner 200 bis 204, kein Eintrag der Daten erreicht es), Schmetterlinge (Art 5, Typ 873), Krähen und Fledermäuse über der Kamera, Wetter im Mehrspieler (Ereignis über das Netz), Stufe `DETAILLEVEL` 0 (kein Wetter), Geräusche des Gewitters, Vergleich mit dem laufenden Original (Neigung, Kachelgrößen des Nebels), Ereignis 5 des Satzes 39 (Schnee beim Anlegen).
 
@@ -137,7 +137,7 @@ Offen: Wirkung 33 der Statue samt Niederknien, Licht der Systeme (Variante 1: 15
 
 ## Wirkungen der Künste
 
-Code: `engine/scene/art_fx.h` und `art_fx.cpp` (Sätze und Tabelle, `ArtEffects`), `Particles::emit_preset` in `engine/scene/particles.cpp`, Ereignisse `ArtFx` und `HeroArts::take_fx` in `engine/game/arts.h`, Anschluss in `app/game_shell.cpp` (ein Aufruf je Bild) und `app/combat_view.cpp`. Tests `art_fx_table`, `art_fx_systems`, `art_fx_draw`, `art_fx_session` (#3713). Ausprobieren: Stelle `kuenste-wirkungen` in `tools/try.txt`.
+Code: `engine/scene/art_fx.h` und `art_fx.cpp` (Sätze und Tabelle, `ArtEffects`), `Particles::emit_preset` in `engine/scene/particles.cpp`, Ereignisse `ArtFx` und `HeroArts::take_fx` in `engine/game/arts.h`, Anschluss in `app/world_effects.cpp` (ein Aufruf je Bild) und `app/combat_view.cpp`. Tests `art_fx_table`, `art_fx_systems`, `art_fx_draw`, `art_fx_session` (#3713). Ausprobieren: Stelle `kuenste-wirkungen` in `tools/try.txt`.
 
 Aufbau: Die Spiellogik (`HeroArts`) kennt nur die Kunst und den Ort. Sie meldet Ereignisse (`ArtFx`: `Self` am Helden, `There` an einem Ort, `Hit` bei einem Schlag oder Treffer einer Kunst) aus `burst`, `strike` und `sure_strike` und führt Daueranzeigen (`ArtVisual` mit der Kunst: Flächen als `Ring`, Geschosse als `Bolt`). `scene::ArtEffects` macht daraus Teilchensysteme: Ereignisse einmal, Flächen und Geschosse alle 0,08 s eine Welle (`zone`, `trail`). Welcher Satz (`FxPreset`: Bild, Form, Anzahl, Geschwindigkeit, Schwerkraft, Größe, Lebensrate, Farbe) zu welcher Kunst und Rolle läuft, steht allein in der Tabelle `kSpecs` (je Kunst oder Bereich von Kennungen fünf Rollen mit je bis zu zwei Sätzen, besondere Einträge vor den allgemeinen). Eine neue Wirkung ist eine Zeile dort und gegebenenfalls ein Satz, kein Code je Kunst. Wo die Tabelle für eine Kunst und Rolle etwas hat, lässt die Oberfläche die alten Punkte (`CombatView`) weg; wo nicht, bleiben sie.
 
@@ -163,7 +163,7 @@ Umgesetzt (Spalte der Rollen in `kSpecs`):
 | alle anderen | Treffer der Angriffe, Hardhit und Rundum aller Klassen (842, 860, 862, 864 wie oben) | `HitGreenBig`, `HitGreen`, `HitVamp`, `HitDark` |
 | | alle übrigen Zauber (1 bis 72) und Künste (1004 bis 1008, 1010 bis 1016, 1022 bis 1033, 1042 bis 1053, 1082 bis 1089, 1094 bis 1103) | allgemeine Sätze `AuraRise`, `ImpactBurst`, `ZoneGlow`, `BoltGlow` in der Farbe, die die Kunst für ihre Punkte hatte |
 
-The muzzle fires and the impact of the Dwarf's mortar 1086 and cannon 1087 are not presets of this table: `scene/gun_fx.h`, [kampfkuenste.md](../combat/kampfkuenste.md) "The fires of the gun arts".
+The flames of the Dwarf's flamethrower 1085, the muzzle fires, the mortar's impact 1086 and the hits of the cannon 1087 are not presets of this table: `scene/gun_fx.h`, [kampfkuenste.md](../combat/kampfkuenste.md) "The fires of the gun arts".
 
 Eigene Festlegungen (Annahmen, nicht aus der Exe):
 
@@ -174,4 +174,4 @@ Eigene Festlegungen (Annahmen, nicht aus der Exe):
 - Höchstens 192 Systeme laufen zugleich (`kMaxSystems`, das älteste fällt weg), von den Ereignissen liegen höchstens 128 bereit.
 - Der Halbmesser einer Fläche in Welteinheiten wird mit 0,659 (waagerecht) und 0,736 (zum Betrachter) in den Modellrahmen umgerechnet (`game/coords.h`, `kWorldToModelX` und `kWorldToModelY`).
 
-Offen: Wirkungen von Dunkelelfe, Waldelfe, Vampirin, Zwerg, Dämonin und Gladiator über die Treffer und die allgemeinen Sätze hinaus (Fallen, Pfeile, Gestalten, Flammenwerfer des Zwergs 1085, Scheibe der Hölle, Ringe des Gladiators 842 mit 1015 und 1016), Lichter der Systeme in der Nacht (`Lights` in `effects.md`), Töne, Systeme mit Modellen, Rampen der Farben (hier Alpha nach dem Leben), Vergleich mit Bildern des laufenden Originals.
+Offen: Wirkungen von Dunkelelfe, Waldelfe, Vampirin, Zwerg, Dämonin und Gladiator über die Treffer und die allgemeinen Sätze hinaus (Fallen, Pfeile, Gestalten, Scheibe der Hölle, Ringe des Gladiators 842 mit 1015 und 1016), Lichter der Systeme in der Nacht (`Lights` in `effects.md`), Töne, Systeme mit Modellen, Rampen der Farben (hier Alpha nach dem Leben), Vergleich mit Bildern des laufenden Originals.

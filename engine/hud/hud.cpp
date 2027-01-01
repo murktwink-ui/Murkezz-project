@@ -223,20 +223,98 @@ void Hud::press_plus(game::HeroCharacter& hero, int i, HudFrame& out) {
     learning_ = true;
 }
 
+namespace {
+
+bool over_panel(const UiScale& us, const HudInput& in, Panel p, const RectF& r) {
+    return in.mouse_x >= 0 && in.mouse_y >= 0 && panel_contains(us, p, r, in.mouse_x, in.mouse_y);
+}
+
+void report(HudFrame& out, const char* what, game::InventoryResult r) {
+    out.message = std::string(what) + ": " + game::inventory_result_name(r);
+}
+
+// Ein Gegenstand kommt an seinen Platz: der Ton seiner Art (vor dem Zug gelesen).
+void report_put(HudFrame& out, const char* what, uint8_t category, game::InventoryResult r) {
+    report(out, what, r);
+    if (r == game::InventoryResult::Ok) out.sounds.push_back(put_sound(category));
+}
+
+uint8_t item_category(const game::HeroInventory& inv, uint32_t item) {
+    const game::InventoryItem* i = inv.item(item);
+    return i ? uint8_t(i->category) : uint8_t(0);
+}
+
+uint8_t held_category(const game::HeroInventory& inv) {
+    return inv.held_item() ? uint8_t(inv.held_item()->category) : uint8_t(0);
+}
+
+}  // namespace
+
 HudFrame Hud::frame(Ui& ui, const HudInput& in, game::HeroCharacter& hero, double day_minutes) {
     HudFrame out;
     hero.refresh();
     mouse_x_ = in.mouse_x;
     mouse_y_ = in.mouse_y;
     const UiScale& us = ui.scale();
-    const bool mouse = in.mouse_x >= 0 && in.mouse_y >= 0;
-    auto over = [&](Panel p, const RectF& r) { return mouse && panel_contains(us, p, r, in.mouse_x, in.mouse_y); };
-    game::HeroInventory& inv = hero.inventory();
     const rules::RequirementInput who = hero.requirements();
-    const int cls = hero.hero_class();
+    const FramePass pass{in, hero, who, out};
     const int n = bar_slots(hero.level());
+    frame_keys(in, hero, out);
 
-    // Tasten
+    // Wo die Maus die Welt nicht erreicht.
+    bar_slots_ = n;
+    bool over_ui = over_bar_or_windows(ui, in, hero);
+    // Der Schließknopf ragt über den rechten Rand des Fensters hinaus (898 + 34 gegen 656 + 256).
+    const bool over_stats =
+        stats_ && (over_panel(us, in, Panel::Stats, kStatsWindow) || over_panel(us, in, Panel::Stats, kStatsClose));
+    over_ui = over_ui || over_stats;
+    const bool over_points = !stats_ && hero.has_points() && over_panel(us, in, Panel::Column, kPointsPlus);
+    over_ui = over_ui || over_points;
+    out.over_ui = over_ui;
+
+    tip_item_ = 0;
+    tip_text_.clear();
+    tip_art_ = 0;
+    tip_skill_ = 0;
+    tip_skill_choice_ = false;
+    tip_lines_.clear();
+    const bool press = in.left_pressed || in.right_pressed;
+    bool used = frame_art_slots(ui, in, hero);
+
+    // "+" neben der Bildnisspalte öffnet das Inventar (0x6E1BC0). Sonst Statistikfenster.
+    if (over_points) {
+        if (in.left_pressed) {
+            set_inventory_open(true, &hero);
+            opened_ = true;
+        }
+        used = press;
+    } else if (over_stats) {
+        if (in.left_pressed) click_stats(ui, in, hero, out);
+        used = press;
+    }
+    if (!used && inventory_ && over_panel(us, in, Panel::Equipment, kEquipmentWindow)) {
+        frame_equipment(ui, pass);
+        used = press;
+    }
+    if (!used) used = frame_pages(ui, in, hero, out);
+    if (!used && inventory_ && over_panel(us, in, Panel::Backpack, kBackpackWindow)) {
+        if (page_ == 0 && over_panel(us, in, Panel::Backpack, kGridRect)) frame_backpack(ui, pass);
+        used = press;
+    }
+    if (!used) used = frame_bar(ui, pass);
+    if (!used) tip_column(ui, in, hero);
+    // A click into the world with an item on the pointer throws it down (0x6176CE): the caller does it, throw_held.
+    if (!over_ui && in.left_pressed && hero.inventory().held()) {
+        out.drop_held = true;
+        used = true;
+    }
+    out.click_used = used || (over_ui && press);
+    hero.refresh();
+    if (ui.renderer()) draw(ui, hero, day_minutes);
+    return out;
+}
+
+void Hud::frame_keys(const HudInput& in, game::HeroCharacter& hero, HudFrame& out) {
     // Von Hand geöffnet (Taste, Knopf, "+"): der Ton des Fensters, im nächsten Bild; Händler und Truhe bringen ihren
     // mit.
     if (opened_) out.sounds.push_back(kSoundInventory);
@@ -255,50 +333,30 @@ HudFrame Hud::frame(Ui& ui, const HudInput& in, game::HeroCharacter& hero, doubl
         out.escape_used = true;
     }
     if (in.key_potion) drink(hero, 0, out);
+}
 
-    // Wo die Maus die Welt nicht erreicht.
-    bar_slots_ = n;
-    bool over_ui = mouse && over_bar(us, in.mouse_x, in.mouse_y);
+bool Hud::over_bar_or_windows(Ui& ui, const HudInput& in, game::HeroCharacter& hero) const {
+    const UiScale& us = ui.scale();
+    bool over_ui = in.mouse_x >= 0 && in.mouse_y >= 0 && over_bar(us, in.mouse_x, in.mouse_y);
     game::fill_art_bar(hero);
-    for (int i = 0; i < game::art_slot_count(hero); ++i) over_ui = over_ui || over(Panel::Bar, art_slot(i));
+    for (int i = 0; i < game::art_slot_count(hero); ++i)
+        over_ui = over_ui || over_panel(us, in, Panel::Bar, art_slot(i));
     if (inventory_) {
-        over_ui = over_ui || over(Panel::Backpack, kBackpackWindow) || over(Panel::Equipment, kEquipmentWindow) ||
-                  over(Panel::Backpack, kSortButton);
-        for (int t = 0; t < 3; ++t) over_ui = over_ui || over(Panel::Backpack, tab_rect(ui, hero, t));
+        over_ui = over_ui || over_panel(us, in, Panel::Backpack, kBackpackWindow) ||
+                  over_panel(us, in, Panel::Equipment, kEquipmentWindow) ||
+                  over_panel(us, in, Panel::Backpack, kSortButton);
+        for (int t = 0; t < 3; ++t) over_ui = over_ui || over_panel(us, in, Panel::Backpack, tab_rect(ui, hero, t));
     }
-    // Der Schließknopf ragt über den rechten Rand des Fensters hinaus (898 + 34 gegen 656 + 256).
-    const bool over_stats = stats_ && (over(Panel::Stats, kStatsWindow) || over(Panel::Stats, kStatsClose));
-    over_ui = over_ui || over_stats;
-    const bool over_points = !stats_ && hero.has_points() && over(Panel::Column, kPointsPlus);
-    over_ui = over_ui || over_points;
-    out.over_ui = over_ui;
+    return over_ui;
+}
 
-    tip_item_ = 0;
-    tip_text_.clear();
-    tip_art_ = 0;
-    tip_skill_ = 0;
-    tip_skill_choice_ = false;
-    tip_lines_.clear();
+// Kunstplätze: links wählt, rechts legt die nächste bekannte Kunst darauf (eigene Festlegung). Tooltip: Name
+// und Restzeit.
+bool Hud::frame_art_slots(Ui& ui, const HudInput& in, game::HeroCharacter& hero) {
     const bool press = in.left_pressed || in.right_pressed;
     bool used = false;
-    auto result = [&](const char* what, game::InventoryResult r) {
-        out.message = std::string(what) + ": " + game::inventory_result_name(r);
-    };
-    // Ein Gegenstand kommt an seinen Platz: der Ton seiner Art (vor dem Zug gelesen).
-    auto category = [&](uint32_t item) {
-        const game::InventoryItem* i = inv.item(item);
-        return i ? uint8_t(i->category) : uint8_t(0);
-    };
-    auto held_category = [&]() { return inv.held_item() ? uint8_t(inv.held_item()->category) : uint8_t(0); };
-    auto put = [&](const char* what, uint8_t cat, game::InventoryResult r) {
-        result(what, r);
-        if (r == game::InventoryResult::Ok) out.sounds.push_back(put_sound(cat));
-    };
-
-    // Kunstplätze: links wählt, rechts legt die nächste bekannte Kunst darauf (eigene Festlegung). Tooltip: Name
-    // und Restzeit.
     for (int i = 0; !used && i < game::art_slot_count(hero); ++i) {
-        if (!over(Panel::Bar, art_slot(i))) continue;
+        if (!over_panel(ui.scale(), in, Panel::Bar, art_slot(i))) continue;
         if (in.left_pressed && held_art_ && inventory_) {
             game::put_art_in_slot(hero, i, held_art_);
             held_art_ = 0;
@@ -319,192 +377,192 @@ HudFrame Hud::frame(Ui& ui, const HudInput& in, game::HeroCharacter& hero, doubl
         }
         used = press;
     }
-
-    // "+" neben der Bildnisspalte öffnet das Inventar (0x6E1BC0). Sonst Statistikfenster.
-    if (over_points) {
-        if (in.left_pressed) {
-            set_inventory_open(true, &hero);
-            opened_ = true;
-        }
-        used = press;
-    } else if (over_stats) {
-        if (in.left_pressed) {
-            if (over(Panel::Stats, kStatsClose)) {
-                set_inventory_open(false, &hero);
-                stats_ = false;
-            } else if (over(Panel::Stats, kStatsHeader)) {
-                show_attributes_ = !show_attributes_;
-                learning_ = false;
-            } else {
-                for (int i = 0; i < kStatsPlusCount; ++i)
-                    if (over(Panel::Stats, stats_plus(i)) && plus_shown(hero, i)) {
-                        press_plus(hero, i, out);
-                        break;
-                    }
-            }
-        }
-        used = press;
-    }
     tip_skill_row(ui, in, hero);
-    // Ausrüstung
-    if (!used && inventory_ && over(Panel::Equipment, kEquipmentWindow)) {
-        for (int s = 0; s < 18; ++s) {
-            const RectF r = equip_slot(cls, s);
-            if (r.w <= 0 || !over(Panel::Equipment, r)) continue;
-            const uint32_t id = inv.equipped(s);
-            if (id && !inv.held()) {
-                tip_item_ = id;
-                tip_x_ = r.x + r.w + 8;
-                tip_y_ = r.y;
-                tip_anchor_ = kEqA;
-            } else if (!id && !inv.held()) {
-                tip_text_ = hero.data().texts.text_by_name(equip_slot_text(s));
-                tip_x_ = r.x;
-                tip_y_ = r.y;
-                tip_anchor_ = kEqA;
+    return used;
+}
+
+void Hud::click_stats(Ui& ui, const HudInput& in, game::HeroCharacter& hero, HudFrame& out) {
+    const UiScale& us = ui.scale();
+    if (over_panel(us, in, Panel::Stats, kStatsClose)) {
+        set_inventory_open(false, &hero);
+        stats_ = false;
+    } else if (over_panel(us, in, Panel::Stats, kStatsHeader)) {
+        show_attributes_ = !show_attributes_;
+        learning_ = false;
+    } else {
+        for (int i = 0; i < kStatsPlusCount; ++i)
+            if (over_panel(us, in, Panel::Stats, stats_plus(i)) && plus_shown(hero, i)) {
+                press_plus(hero, i, out);
+                break;
             }
-            if (in.left_pressed) {
-                if (inv.held()) {
-                    const uint8_t cat = held_category();
-                    put("anlegen", cat, inv.equip_held(s, who));
-                } else if (id)
-                    result("abnehmen", inv.pick_up(id));
-            } else if (in.right_pressed && id && !inv.held()) {
-                const uint8_t cat = category(id);
-                put("in den Rucksack", cat, inv.unequip_to_backpack(s));
-            }
-            break;
-        }
-        used = press;
     }
-    if (!used) used = frame_pages(ui, in, hero, out);
-    // Rucksack
-    if (!used && inventory_ && over(Panel::Backpack, kBackpackWindow)) {
-        if (page_ == 0 && over(Panel::Backpack, kGridRect)) {
-            float vx = 0, vy = 0;
-            to_panel(us, Panel::Backpack, in.mouse_x, in.mouse_y, vx, vy);
-            const game::InventoryItem* h = inv.held_item();
-            int cx = -1, cy = -1;
-            if (h) {
-                // Zelle unter dem Zeiger weniger dem Versatz des gehaltenen Gegenstands (0x655810).
-                const float ox = vx - held_offset(h->size.width), oy = vy - held_offset(h->size.height);
-                cx = int(std::floor((ox - kGridX) / kCell));
-                cy = int(std::floor((oy - kGridY) / kCell));
-                if (in.left_pressed) {
-                    const uint8_t cat = held_category();
-                    put("ablegen", cat, inv.drop_at(cx, cy));
-                }
-            } else if (grid_cell_at(vx, vy, cx, cy)) {
-                const uint32_t id = inv.at_cell(cx, cy);
-                if (id) {
-                    const rules::GridItem* g = inv.backpack().find(id);
-                    tip_item_ = id;
-                    tip_x_ = kGridX + kCell * float(g->x + g->size.width) + 16;
-                    tip_y_ = kGridY + kCell * float(g->y) + 16;
-                    tip_anchor_ = kBagA;
-                    if (in.left_pressed)
-                        result("aufnehmen", inv.pick_up(id));
-                    else if (in.right_pressed && inv.item(id)->category == rules::cat::Rune) {
-                        if (hero.read_rune(id)) tip_item_ = 0;
-                    } else if (in.right_pressed) {
-                        const uint8_t cat = category(id);
-                        put("anlegen", cat, inv.equip_from_backpack(id, who));
-                    }
-                }
-            }
+}
+
+void Hud::frame_equipment(Ui& ui, const FramePass& p) {
+    game::HeroInventory& inv = p.hero.inventory();
+    const int cls = p.hero.hero_class();
+    for (int s = 0; s < 18; ++s) {
+        const RectF r = equip_slot(cls, s);
+        if (r.w <= 0 || !over_panel(ui.scale(), p.in, Panel::Equipment, r)) continue;
+        const uint32_t id = inv.equipped(s);
+        if (id && !inv.held()) {
+            tip_item_ = id;
+            tip_x_ = r.x + r.w + 8;
+            tip_y_ = r.y;
+            tip_anchor_ = kEqA;
+        } else if (!id && !inv.held()) {
+            tip_text_ = p.hero.data().texts.text_by_name(equip_slot_text(s));
+            tip_x_ = r.x;
+            tip_y_ = r.y;
+            tip_anchor_ = kEqA;
         }
-        used = press;
+        if (p.in.left_pressed) {
+            if (inv.held()) {
+                const uint8_t cat = held_category(inv);
+                report_put(p.out, "anlegen", cat, inv.equip_held(s, p.who));
+            } else if (id)
+                report(p.out, "abnehmen", inv.pick_up(id));
+        } else if (p.in.right_pressed && id && !inv.held()) {
+            const uint8_t cat = item_category(inv, id);
+            report_put(p.out, "in den Rucksack", cat, inv.unequip_to_backpack(s));
+        }
+        return;
     }
-    // Leiste
-    if (!used) {
-        for (int b = 0; b < int(BarButton::Count); ++b) {
-            const RectF r = bar_button(BarButton(b));
-            if (!over(Panel::Bar, r)) continue;
-            tip_text_ = res_text(hero.data(), bar_button_text(BarButton(b)));
-            tip_x_ = r.x + r.w * 0.5f;
-            tip_y_ = r.y - 20;
+}
+
+void Hud::frame_backpack(Ui& ui, const FramePass& p) {
+    game::HeroInventory& inv = p.hero.inventory();
+    float vx = 0, vy = 0;
+    to_panel(ui.scale(), Panel::Backpack, p.in.mouse_x, p.in.mouse_y, vx, vy);
+    int cx = -1, cy = -1;
+    if (const game::InventoryItem* h = inv.held_item()) {
+        // Zelle unter dem Zeiger weniger dem Versatz des gehaltenen Gegenstands (0x655810).
+        const float ox = vx - held_offset(h->size.width), oy = vy - held_offset(h->size.height);
+        cx = int(std::floor((ox - kGridX) / kCell));
+        cy = int(std::floor((oy - kGridY) / kCell));
+        if (p.in.left_pressed) {
+            const uint8_t cat = held_category(inv);
+            report_put(p.out, "ablegen", cat, inv.drop_at(cx, cy));
+        }
+        return;
+    }
+    if (!grid_cell_at(vx, vy, cx, cy)) return;
+    const uint32_t id = inv.at_cell(cx, cy);
+    if (!id) return;
+    const rules::GridItem* g = inv.backpack().find(id);
+    tip_item_ = id;
+    tip_x_ = kGridX + kCell * float(g->x + g->size.width) + 16;
+    tip_y_ = kGridY + kCell * float(g->y) + 16;
+    tip_anchor_ = kBagA;
+    if (p.in.left_pressed)
+        report(p.out, "aufnehmen", inv.pick_up(id));
+    else if (p.in.right_pressed && inv.item(id)->category == rules::cat::Rune) {
+        if (p.hero.read_rune(id)) tip_item_ = 0;
+    } else if (p.in.right_pressed) {
+        const uint8_t cat = item_category(inv, id);
+        report_put(p.out, "anlegen", cat, inv.equip_from_backpack(id, p.who));
+    }
+}
+
+bool Hud::frame_bar(Ui& ui, const FramePass& p) {
+    bool used = frame_bar_buttons(ui, p.in, p.hero, p.out);
+    if (frame_weapon_set(ui, p)) used = true;
+    if (frame_belt(ui, p.in, p.hero, p.out)) used = true;
+    return used;
+}
+
+bool Hud::frame_bar_buttons(Ui& ui, const HudInput& in, game::HeroCharacter& hero, HudFrame& out) {
+    bool used = false;
+    for (int b = 0; b < int(BarButton::Count); ++b) {
+        const RectF r = bar_button(BarButton(b));
+        if (!over_panel(ui.scale(), in, Panel::Bar, r)) continue;
+        tip_text_ = res_text(hero.data(), bar_button_text(BarButton(b)));
+        tip_x_ = r.x + r.w * 0.5f;
+        tip_y_ = r.y - 20;
+        tip_anchor_ = kBarA;
+        if (!in.left_pressed) continue;
+        used = true;
+        out.sounds.push_back(kSoundClick);
+        switch (BarButton(b)) {
+            case BarButton::Inventory:
+                opened_ = !inventory_;
+                set_inventory_open(!inventory_, &hero);
+                break;
+            case BarButton::Options:
+                out.open_options = true;
+                break;
+            case BarButton::Book:
+                break;  // QuestBookWindow::before_hud nimmt den Klick vorher
+            case BarButton::Map:
+                break;  // WorldMapWindow::before_hud ebenso
+            default:
+                out.message = "Fenster fehlt noch (Einsammeln)";
+                break;
+        }
+    }
+    return used;
+}
+
+// Waffensatz 1 (gewählt): hält die Hände 13 und 12.
+bool Hud::frame_weapon_set(Ui& ui, const FramePass& p) {
+    const RectF ws = weapon_slot(0, bar_slots_);
+    if (!over_panel(ui.scale(), p.in, Panel::Bar, ws)) return false;
+    game::HeroInventory& inv = p.hero.inventory();
+    const uint32_t right = inv.equipped(rules::kRightHand), left = inv.equipped(rules::kLeftHand);
+    if (!inv.held() && (right || left)) {
+        tip_item_ = right ? right : left;
+        tip_x_ = ws.x + ws.w * 0.5f - 64;
+        tip_y_ = ws.y - 128;
+        tip_anchor_ = kBarA;
+    }
+    if (!p.in.left_pressed) return false;
+    if (const game::InventoryItem* h = inv.held_item()) {
+        const int slot = inv.slot_takes(rules::kRightHand, *h) ? rules::kRightHand : rules::kLeftHand;
+        report(p.out, "in den Waffensatz", inv.equip_held(slot, p.who));
+        p.out.sounds.push_back(kSoundWeaponSet);
+    } else if (inventory_ && (right || left)) {
+        report(p.out, "aus dem Waffensatz", inv.pick_up(right ? right : left));
+        p.out.sounds.push_back(kSoundWeaponSet);
+    }
+    return true;
+}
+
+bool Hud::frame_belt(Ui& ui, const HudInput& in, game::HeroCharacter& hero, HudFrame& out) {
+    game::HeroInventory& inv = hero.inventory();
+    bool used = false;
+    for (int k = 0; k < 5; ++k) {
+        const RectF r = potion_slot(k);
+        if (!over_panel(ui.scale(), in, Panel::Bar, r)) continue;
+        const uint32_t id = potion_of_kind(inv, k + 1);
+        if (id && !inv.held()) {
+            tip_item_ = id;
+            tip_x_ = r.x + r.w + 4;
+            tip_y_ = r.y - 120;
             tip_anchor_ = kBarA;
-            if (in.left_pressed) {
-                used = true;
-                out.sounds.push_back(kSoundClick);
-                switch (BarButton(b)) {
-                    case BarButton::Inventory:
-                        opened_ = !inventory_;
-                        set_inventory_open(!inventory_, &hero);
-                        break;
-                    case BarButton::Options:
-                        out.open_options = true;
-                        break;
-                    case BarButton::Book:
-                        break;  // QuestBookWindow::before_hud nimmt den Klick vorher
-                    case BarButton::Map:
-                        break;  // WorldMapWindow::before_hud ebenso
-                    default:
-                        out.message = "Fenster fehlt noch (Einsammeln)";
-                        break;
-                }
-            }
         }
-        // Waffensatz 1 (gewählt): hält die Hände 13 und 12.
-        const RectF ws = weapon_slot(0, n);
-        if (over(Panel::Bar, ws)) {
-            const uint32_t right = inv.equipped(rules::kRightHand), left = inv.equipped(rules::kLeftHand);
-            if (!inv.held() && (right || left)) {
-                tip_item_ = right ? right : left;
-                tip_x_ = ws.x + ws.w * 0.5f - 64;
-                tip_y_ = ws.y - 128;
-                tip_anchor_ = kBarA;
-            }
-            if (in.left_pressed) {
-                used = true;
-                if (const game::InventoryItem* h = inv.held_item()) {
-                    const int slot = inv.slot_takes(rules::kRightHand, *h) ? rules::kRightHand : rules::kLeftHand;
-                    result("in den Waffensatz", inv.equip_held(slot, who));
-                    out.sounds.push_back(kSoundWeaponSet);
-                } else if (inventory_ && (right || left)) {
-                    result("aus dem Waffensatz", inv.pick_up(right ? right : left));
-                    out.sounds.push_back(kSoundWeaponSet);
-                }
-            }
-        }
-        for (int k = 0; k < 5; ++k) {
-            const RectF r = potion_slot(k);
-            if (!over(Panel::Bar, r)) continue;
-            const uint32_t id = potion_of_kind(inv, k + 1);
-            if (id && !inv.held()) {
-                tip_item_ = id;
-                tip_x_ = r.x + r.w + 4;
-                tip_y_ = r.y - 120;
-                tip_anchor_ = kBarA;
-            }
-            if (in.left_pressed) {
-                used = true;
-                drink(hero, k, out);
-            }
+        if (in.left_pressed) {
+            used = true;
+            drink(hero, k, out);
         }
     }
-    // Bildnisspalte: Leben und Erfahrung (Texte 9960, 9961 mit den Zahlen, interface.md).
-    if (!used && over(Panel::Column, kExpFrame)) {
+    return used;
+}
+
+// Bildnisspalte: Leben und Erfahrung (Texte 9960, 9961 mit den Zahlen, interface.md).
+void Hud::tip_column(Ui& ui, const HudInput& in, game::HeroCharacter& hero) {
+    if (over_panel(ui.scale(), in, Panel::Column, kExpFrame)) {
         tip_text_ = res_text(hero.data(), 9961) + ": " + std::to_string(hero.experience()) + "/" +
                     std::to_string(rules::experience_for_level(hero.level()));
         tip_x_ = kExpFrame.x - 24;
         tip_y_ = kExpFrame.y;
         tip_anchor_ = kColA;
-    } else if (!used && over(Panel::Column, kRing)) {
-        tip_text_ = res_text(hero.data(), 9960) + ": " + two(hero.health(), hero.max_health());
+    } else if (over_panel(ui.scale(), in, Panel::Column, kRing)) {
+        tip_text_ = res_text(hero.data(), 9960) + ": " + std::to_string(hero.health()) + "/" +
+                    std::to_string(hero.max_health());
         tip_x_ = kRing.x - 64;
         tip_y_ = kRing.y + 40;
         tip_anchor_ = kColA;
     }
-    // A click into the world with an item on the pointer throws it down (0x6176CE): the caller does it, throw_held.
-    if (!over_ui && in.left_pressed && inv.held()) {
-        out.drop_held = true;
-        used = true;
-    }
-    out.click_used = used || (over_ui && press);
-    hero.refresh();
-    if (ui.renderer()) draw(ui, hero, day_minutes);
-    return out;
 }
 
 void Hud::draw(Ui& ui, game::HeroCharacter& hero, double day_minutes) {
@@ -808,7 +866,7 @@ void Hud::draw_stats(Ui& ui, game::HeroCharacter& hero) {
         ui.text(res_text(gd, show_attributes_ ? 1145 : 1096), font1(kYellowish), x0 + 26 + 90, 64, TextAlign::Center,
                 1.0f, kStA);
         const int points = show_attributes_ ? v.attribute_points : v.skill_points;
-        if (points > 0) text(std::to_string(points), 244, 48, TextAlign::Right, kYellowish);
+        text(std::to_string(points), 244, 48, TextAlign::Right, kYellowish);
     }
     if (show_attributes_) {
         for (int k = 0; k < 6; ++k) {
@@ -842,41 +900,29 @@ void Hud::draw_stats(Ui& ui, game::HeroCharacter& hero) {
     }
     for (int i = 0; i < kStatsPlusCount; ++i)
         if (plus_shown(hero, i)) draw_piece(ui, img, 110, stats_plus(i), kStA);
-    // Unterer Teil
-    text(res_text(gd, 1073), 8, kStatsRowHealth, TextAlign::Left, 0xffffffffu);
-    text(two(v.health, v.max_health), 248, kStatsRowHealth, TextAlign::Right, 0xffffffffu);
-    text(res_text(gd, 1119), 8, kStatsRowToNext, TextAlign::Left, 0xffffffffu);
-    text(std::to_string(v.to_next), 248, kStatsRowToNext, TextAlign::Right, 0xffffffffu);
-    text(res_text(gd, 1074), 8, kStatsRowA, TextAlign::Left, 0xffffffffu);
-    text(std::to_string(v.attack), 143, kStatsRowA, TextAlign::Right, 0xffffffffu);
-    text(res_text(gd, 1075), 8, kStatsRowD, TextAlign::Left, 0xffffffffu);
-    text(std::to_string(v.defense), 143, kStatsRowD, TextAlign::Right, 0xffffffffu);
-    text(res_text(gd, 1087), 8, kStatsRowWeapon, TextAlign::Left, 0xffffffffu);
-    text(std::to_string(v.damage_min) + "-" + std::to_string(v.damage_max), 248, kStatsRowWeapon, TextAlign::Right,
-         0xffffffffu);
-    // Symbole der Schadensarten von (154, 308) nach links, Alpha nach dem Anteil am größten.
-    float ix = 154;
-    for (int k = 3; k >= 0; --k) {
-        const int a = v.damage_share[size_t(k)];
-        if (a <= 0) continue;
-        draw_piece(ui, img, 205 + k, RectF{x0 + ix, 308, 0, 0}, kStA, uint32_t(a) << 24 | 0xffffffu);
-        ix -= 12;
-    }
-    text(res_text(gd, 1089), 8, kStatsRowArts, TextAlign::Left, 0xffffffffu);
-    text(res_text(gd, 1077), 8, kStatsRowResist, TextAlign::Left, 0xffffffffu);
-    text(std::to_string(v.resist_sum), 248, kStatsRowResist, TextAlign::Right, 0xffffffffu);
-    int most = 1;
-    for (int r : v.resist) most = std::max(most, r);
-    ix = 154;
-    for (int k = 3; k >= 0; --k) {
-        if (v.resist[size_t(k)] <= 0) continue;
-        const uint32_t a = uint32_t(255 * v.resist[size_t(k)] / most);
-        draw_piece(ui, img, 209 + k, RectF{x0 + ix, 347, 0, 0}, kStA, a << 24 | 0xffffffu);
-        ix -= 12;
-    }
+    for (const StatsText& t : stats_lower_part(gd, v))
+        text(t.text, t.x, t.y, t.right ? TextAlign::Right : TextAlign::Left, 0xffffffffu);
+    // The kinds' icons (0x6A7140): the physical one at the right, each further kind that has a share left of it.
+    auto kinds = [&](const std::array<int, 4>& alpha, int first_image, float y) {
+        float x = 154;
+        for (int k = 0; k < 4; ++k) {
+            const int a = alpha[size_t(k)];
+            if (a <= 0) continue;
+            draw_piece(ui, img, first_image + k, RectF{x0 + x, y, 0, 0}, kStA, uint32_t(a) << 24 | 0xffffffu);
+            x -= 12;
+        }
+    };
+    kinds(v.damage_share, 205, 308);
+    kinds(v.art_share, 205, 327);
+    const int most = std::max(1, *std::max_element(v.resist.begin(), v.resist.end()));
+    std::array<int, 4> resist{};
+    for (size_t k = 0; k < resist.size(); ++k) resist[k] = 255 * v.resist[k] / most;
+    kinds(resist, 209, 347);
+    // Centred by the width of "%s %8d" (0x9E0470), but the original draws a run of spaces as one.
     char gold[64];
     std::snprintf(gold, sizeof(gold), "%s %8u", res_text(gd, 1082).c_str(), v.gold);
-    text(gold, 128, kStatsRowGold, TextAlign::Center, 0xffffffffu);
+    const float gold_x = 128 - ui.text_width(gold, font1(0xffffffffu)) * 0.5f;
+    text(res_text(gd, 1082) + " " + std::to_string(v.gold), gold_x, kStatsRowGold, TextAlign::Left, 0xffffffffu);
 }
 
 // Die Zeile der Liste unter dem Zeiger: der Tooltip nennt Name, Beschreibung (ART_DESC_/SKILL_DESC_) und Werte. Die

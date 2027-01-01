@@ -1,15 +1,19 @@
 // What the launcher does for this game beside its controls (controls.cpp): the box, the two ini files, the game folder,
-// the mod rules of the engine, the try list and the command line.
+// the mod rules of the engine and the command line.
 #include "sacred.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <climits>
+#endif
 
 #include <algorithm>
-#include <cstdlib>
 #include <exception>
 #include <map>
 
 #include "core/file.h"
+#include "core/folders.h"
 #include "game_check.h"
 #include "mods/mod_set.h"
 #include "re/launcher/command.h"
@@ -29,24 +33,15 @@ using re::launcher::join_path;
 using re::launcher::Kind;
 using re::launcher::Severity;
 
-std::wstring widen(const std::string& utf8) {
-    const int n = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), nullptr, 0);
-    std::wstring out(size_t(n), L'\0');
-    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), &out[0], n);
-    return out;
-}
-
-std::string narrow(const std::wstring& wide) {
-    const int n = WideCharToMultiByte(CP_UTF8, 0, wide.data(), int(wide.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(size_t(n), '\0');
-    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, wide.data(), int(wide.size()), &out[0], n, nullptr, nullptr);
-    return out;
-}
-
 std::string full_path(const std::string& path) {
+#ifdef _WIN32
     wchar_t buf[MAX_PATH] = {};
-    const DWORD n = GetFullPathNameW(widen(path).c_str(), MAX_PATH, buf, nullptr);
-    return n > 0 && n < MAX_PATH ? narrow(buf) : path;
+    const DWORD n = GetFullPathNameW(setup::to_fs(path).c_str(), MAX_PATH, buf, nullptr);
+    return n > 0 && n < MAX_PATH ? setup::from_fs(buf) : path;
+#else
+    char buf[PATH_MAX] = {};
+    return realpath(path.c_str(), buf) ? buf : path;
+#endif
 }
 
 std::string without_spaces(std::string s) {
@@ -82,7 +77,9 @@ void add_script_conflicts(const ModSet& set, std::vector<re::launcher::ModConfli
 }  // namespace
 
 re::launcher::Info info() {
-    return {"re-sacredgold", "Sacred Gold", RESACRED_VERSION, "SACRED", {"re-sacredgold", "sacred"}, true};
+    re::launcher::Info info{kAppId, "Sacred Gold", RESACRED_VERSION, "SACRED", {"re-sacredgold", "sacred"}};
+    info.log_file = "sacred.log";
+    return info;
 }
 
 ui::Theme theme() {
@@ -107,70 +104,43 @@ ui::Theme theme() {
 }
 
 std::string ini_value(const UiSettings& settings, const std::string& key) {
-    for (const auto& line : settings_lines(format_settings(settings)))
+    if (key == "resolution") return std::to_string(settings.width) + "x" + std::to_string(settings.height);
+    for (const auto& line : settings_values(settings))
         if (line.first == key) return line.second;
     return std::string();
-}
-
-std::vector<TryPlace> parse_try_list(const std::string& text) {
-    std::vector<TryPlace> out;
-    size_t pos = 0;
-    while (pos < text.size()) {
-        size_t end = text.find('\n', pos);
-        if (end == std::string::npos) end = text.size();
-        const std::string line = re::launcher::trim(text.substr(pos, end - pos));
-        pos = end + 1;
-        if (line.empty() || line[0] == '#') continue;
-        std::string part[4];
-        size_t from = 0;
-        for (int i = 0; i < 4 && from <= line.size(); ++i) {
-            size_t bar = line.find('|', from);
-            if (bar == std::string::npos || i == 3) bar = line.size();
-            part[i] = re::launcher::trim(line.substr(from, bar - from));
-            from = bar + 1;
-        }
-        if (!part[0].empty() && !part[1].empty()) out.push_back({part[0], part[1], part[2], part[3]});
-    }
-    return out;
-}
-
-std::vector<std::string> try_arguments(const TryPlace& place) {
-    std::string script =
-        "await movie; +700:skip; await game; +1500:key enter; +900:key enter; +900:key enter; +900:key enter";
-    if (!place.script.empty()) script += "; " + place.script;
-    const std::vector<std::string> own = re::launcher::split_command_line(place.args);
-    std::vector<std::string> out;
-    // A line with its own -class wins (the first -class of a command line counts).
-    if (std::find(own.begin(), own.end(), "-class") == own.end()) out = {"-class", "1"};
-    out.insert(out.end(), {"-skipintro", "-script", script, "-script-input", "-realtime"});
-    out.insert(out.end(), own.begin(), own.end());
-    return out;
 }
 
 std::string View::key_name(const ui::KeyInput& input) const {
     return sacred::key_name(input.code);
 }
 
+// Inside a macOS app the ini files lie where the engine reads them, not beside the launcher in the bundle.
+std::string Launcher::ini_path(const re::launcher::IniSpec& spec) const {
+    const std::string data = program_directory_for(dir());
+    return data == dir() ? re::launcher::Launcher::ini_path(spec) : re::data_file(info.id, data, spec.file);
+}
+
 std::vector<std::string> Launcher::folder_candidates() {
-    return {re::launcher::setup_entry("re-sacredgold", "SacredDir"), re::launcher::gog_path("1207658688"), dir(),
-            full_path(join_path(dir(), "..\\game"))};  // development: .local/bin beside .local/game
+    return {re::launcher::setup_entry("re-sacredgold", "SacredDir"), re::launcher::gog_path("1207658688"),
+            program_directory_for(dir()),
+            full_path(join_path(dir(), "../game"))};  // development: .local/bin beside .local/game
 }
 
 re::launcher::FolderState Launcher::check_folder(const std::string& folder) {
     if (folder.empty()) return {false, Severity::Error, tr("Choose the folder where Sacred Gold is installed.")};
     re::launcher::FolderState state = re::launcher::Launcher::check_folder(folder);  // exists, readable by the engine
     if (!state.ok) return state;
-    const setup::GameCheck check = setup::check_game_dir(widen(folder));
+    const setup::GameCheck check = setup::check_game_dir(setup::to_fs(folder));
     if (check.state == setup::GameState::Missing)
         return {false, Severity::Error,
-                tr("No Sacred Gold installation in this folder (%1 is missing).", {narrow(check.missing)})};
+                tr("No Sacred Gold installation in this folder (%1 is missing).", {setup::from_fs(check.missing)})};
     if (check.state != setup::GameState::Known)
         return {true, Severity::Warning,
                 tr("Sacred Gold found, but this version is unknown (tested with GOG 2.28). It may not work.")};
-    return {true, Severity::Ok, tr("Sacred Gold found (%1).", {narrow(check.version)})};
+    return {true, Severity::Ok, tr("Sacred Gold found (%1).", {setup::from_fs(check.version)})};
 }
 
-// sacred.ini is read the way the engine reads it: the last line wins, section lines and refused values count not.
+// sacred.ini is read and written by the engine's rules: the last line wins, section lines and refused values count not.
 std::optional<std::string> Launcher::read_value(const Control& control, const re::launcher::IniFile& ini,
                                                 const re::launcher::IniRef& ref) {
     if (ref.ini != "game") {
@@ -179,25 +149,18 @@ std::optional<std::string> Launcher::read_value(const Control& control, const re
         return value;
     }
     const std::string text = ini.text();
-    const auto lines = settings_lines(text);
-    if (std::none_of(lines.begin(), lines.end(), [&](const auto& line) { return line.first == ref.key; }))
-        return std::nullopt;
+    if (!settings_ini(text).get("", ref.key)) return std::nullopt;
     return ini_value(parse_settings(text), ref.key);
 }
 
 bool Launcher::write_value(const Control& control, re::launcher::IniFile& ini, const std::string& ini_id) {
     if (ini_id != "game") return re::launcher::Launcher::write_value(control, ini, ini_id);
     Control c = control;
-    int width = 0, height = 0;
-    if (c.id == "resolution" && re::launcher::parse_size(c.value, &width, &height))
-        c.value = std::to_string(width) + "x" + std::to_string(height);
     if (c.id == "loot_hide_types") c.value = without_spaces(c.value);
     if (c.kind == Kind::Keys && c.value.empty()) c.value = "none";  // an empty value would give the default key
-    if (!re::launcher::Launcher::write_value(c, ini, ini_id)) return false;
-    // A later line wins for the engine: a hand edited file with a key twice or below a [section].
-    const std::string& key = c.ini[0].key;
-    const std::string want = ini_value(parse_settings(key + " = " + c.normalized() + "\n"), key);
-    if (ini_value(parse_settings(ini.text()), key) != want) ini.parse(ini.text() + key + " = " + c.normalized() + "\n");
+    re::IniFile engine = settings_ini(ini.text());
+    if (!re::launcher::Launcher::write_value(c, engine, ini_id)) return false;
+    ini.parse(settings_ini_text(engine));
     return true;
 }
 
@@ -219,35 +182,11 @@ void Launcher::loaded() {
     changed(std::string());
 }
 
-void Launcher::changed(const std::string& id) {
-    if (!id.empty() && id != "try") return;
-    const size_t at = size_t(std::atoi(model.value("try").c_str()));
-    if (model.find("try") && at < places_.size()) model.find("try_text")->value = places_[at].text;
-}
-
-void Launcher::pressed(const std::string& id, re::launcher::Progress& /*progress*/) {
-    if (id != "try_it") return;
-    trying_ = std::atoi(model.value("try").c_str());
-    play();
-    trying_ = -1;
-}
-
 std::vector<std::string> Launcher::arguments() {
     std::vector<std::string> out{"-data", folder(), "-mods", mods.dir()};
-    std::vector<std::string> rest;
-    if (trying_ >= 0 && size_t(trying_) < places_.size()) {
-        // The place decides; of the other switches only the ticked cheats come along.
-        rest = try_arguments(places_[size_t(trying_)]);
-        for (const Control& c : model.controls()) {
-            if (c.id.rfind("cheat-", 0) != 0 || !model.disabled_reason(c).empty()) continue;
-            if (c.kind == Kind::Check && c.checked()) rest.push_back("-" + c.id);
-            if (c.kind != Kind::Check && !c.value.empty()) rest.insert(rest.end(), {"-" + c.id, c.value});
-        }
-    } else {
-        rest = model.arguments();
-        const auto tp = std::find(rest.begin(), rest.end(), "-tp");
-        if (tp != rest.end() && tp + 1 != rest.end()) *(tp + 1) = without_spaces(*(tp + 1));
-    }
+    std::vector<std::string> rest = model.arguments();
+    const auto tp = std::find(rest.begin(), rest.end(), "-tp");
+    if (tp != rest.end() && tp + 1 != rest.end()) *(tp + 1) = without_spaces(*(tp + 1));
     out.insert(out.end(), rest.begin(), rest.end());
     return out;
 }
@@ -255,25 +194,19 @@ std::vector<std::string> Launcher::arguments() {
 // The engine's own rules decide who wins: textures, tables, texts and files of its mod set, NetScript functions of the
 // same name, and mods it skips because of "requires" or "incompatible" (a note without a loser).
 std::vector<re::launcher::ModConflict> Launcher::mod_conflicts() {
-    std::string game, root, ansi;
     std::vector<std::string> lines;
-    std::vector<re::launcher::ModConflict> notes;
     std::string key = folder() + "|" + mods.dir();
     for (const re::launcher::Mod& m : mods.list()) {
         if (!m.enabled || !m.exists) continue;
         key += "|" + m.folder;
-        if (re::launcher::to_ansi(m.folder, &ansi))
-            lines.push_back(ansi);
-        else
-            notes.push_back({tr("\"%1\": the game cannot read this folder name.", {m.folder}), "", ""});
+        lines.push_back(m.folder);
     }
     // ponytail: cached by folder names, the view asks on every frame; "Refresh" reads changed files again
     if (key == conflict_key_) return conflicts_;
     conflict_key_ = key;
-    conflicts_ = notes;
-    if (lines.empty() || !re::launcher::to_ansi(folder(), &game) || !re::launcher::to_ansi(mods.dir(), &root))
-        return conflicts_;
-    const auto set = ModSet::load_lines(game, root, lines, "launcher");
+    conflicts_.clear();
+    if (lines.empty()) return conflicts_;
+    const auto set = ModSet::load_lines(folder(), mods.dir(), lines, "launcher");
     const std::vector<ModInfo>& infos = set->mods();
     const auto name = [&infos](int i) { return infos[size_t(i)].name; };
     for (const ModProblem& p : set->problems())

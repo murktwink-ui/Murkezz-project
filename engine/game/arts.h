@@ -30,6 +30,7 @@ class HeroCharacter;
 class SaveReader;
 class SaveWriter;
 struct Creature;
+struct CreatureFight;
 struct FightPose;
 struct HeroBoost;
 
@@ -120,14 +121,16 @@ struct ArtFx {
     uint32_t color = 0xffffffffu;
 };
 
-// A shot of the Dwarf's gun arts for the picture (scene/gun_fx.h): the fire at the cannon's muzzle where he stands, or
-// the place where the mortar's shell strikes.
+// A shot of the Dwarf's gun arts for the picture (scene/gun_fx.h): the fire at the cannon's muzzle where he stands, the
+// place where the mortar's shell strikes, the start of the flamethrower's stream, or a creature the cannon strikes.
 struct GunShot {
-    enum class Kind : uint8_t { Muzzle, Impact };
+    enum class Kind : uint8_t { Muzzle, Impact, Flame, Hit };
     Kind kind = Kind::Muzzle;
     double x = 0, y = 0;  // world units
     double height = 0;    // of the ground there (model units)
     int floor = 0;
+    uint32_t creature = 0;              // of a Hit
+    double toward_x = 0, toward_y = 0;  // the way of the shot through it (world units)
 };
 
 // How far the Vampiress is in a change of form.
@@ -301,6 +304,7 @@ private:
         int level = 1;
         double distance = 0;  // Abstand, aus dem die Kunst beginnt
         double repath = 0;
+        double sought_x = -1, sought_y = -1;  // where the target stood at the last order to walk to it, not saved
         double t = 0, len = 1.0, rate = 1.0;
         int slot = 0;  // Bewegungsplatz, 0 ein Angriffsschlag
         int weapon_class = 0;
@@ -464,6 +468,15 @@ private:
     void begin(bool at_order);
     void finish();
     void run(double dt, bool world_tick);
+    // The styles of run() that need more than a few lines.
+    void run_flurry(double u, float factor);
+    uint32_t flurry_foe(double x, double y) const;
+    void run_kick(double u, float factor, const rules::WeaponArtRecord& w);
+    bool run_jump(double u, float factor, const rules::WeaponArtRecord& w);
+    void take_off();
+    void run_blades(double u, float factor, bool end);
+    void run_boon(double u, const rules::WeaponArtRecord& w);
+    void fire_shot();
     void cast();
     // ---- The way to the art's distance (arts_order.cpp, 0x4FD0F0) ----
     // Started: the hero stands right and begins. Walking: on the way. Refused: no way.
@@ -501,6 +514,18 @@ private:
     int throw_slot() const;  // the hand whose weapon flies, -1 none
     void throw_weapon(float factor);
     void tick_throw(double dt);
+    // The parts of tick() after the specials: held creatures, areas, bolts and what is shown of them.
+    void tick_held(double dt, bool world_tick);
+    void move_held(uint32_t id, Creature& cr, Held& held, double dt);
+    void tick_turned(uint32_t id, const Creature& cr, Held& held, bool world_tick);
+    void turned_attack(uint32_t turned, const Creature& cr);
+    void tick_areas();
+    void strike_area(Area& a);
+    bool area_hits(const Area& a, uint32_t id);
+    void fly_bolt(Bolt& b, double dt);
+    void bolt_hits(Bolt& b, const std::vector<uint32_t>& found);
+    void update_visuals(double dt);
+    void add_glow_ball(const Area& a);
     void thrown_strike(uint32_t id);
     void land_throw(double x, double y);
     std::vector<uint32_t> foes_within(double x, double y, double radius, FoeReach reach) const;
@@ -546,6 +571,12 @@ private:
     // Lenkpfeil: nächstes Ziel nach einem Treffer, die nächste Kreatur beim getroffenen im Umkreis 316.
     uint32_t next_home(uint32_t struck, uint32_t current);
     bool run_vampiress(double u, bool end);
+    void call_wolf(int level);
+    void call_bat(const rules::WeaponArtRecord& w, int level);
+    void storm(const rules::WeaponArtRecord& w, int level);
+    void master_bite(const rules::WeaponArtRecord& w, int level, Creature& t, CreatureFight& f);
+    void claw_leap(const Creature& t);
+    void claw_land(const rules::WeaponArtRecord& w, int level);
     ArtOrder may_make_vampiress(uint16_t id, const Creature* t) const;
     // ---- Nachtform der Vampirin (arts_night_form.cpp): Wirkung 22, hier unter dem Schlüssel 1022 ----
     static constexpr uint16_t kNightForm = 1022;
@@ -652,7 +683,7 @@ private:
     void burst(double x, double y, int floor, uint32_t color, double radius = 40, double life = 0.4);
     // Ereignis für die Darstellung; art 0 nimmt die laufende Kunst (oder die der Fläche oder des Geschosses, das gerade
     // trifft, fx_art_).
-    void gun_shot(GunShot::Kind kind, double x, double y, int floor);
+    GunShot& gun_shot(GunShot::Kind kind, double x, double y, int floor);
     void fx(ArtFx::Role role, double x, double y, int floor, double radius, uint32_t color, uint16_t art = 0);
     uint16_t fx_art() const { return fx_art_ ? fx_art_ : action_.id; }
 

@@ -17,6 +17,7 @@
 
 #include "flow/autopilot_items.h"
 #include "flow/autopilot_route.h"
+#include "flow/autopilot_step.h"
 #include "flow/flow.h"
 #include "flow/script.h"
 #include "game/coords.h"
@@ -26,6 +27,7 @@ namespace sacred::game {
 class GameSession;
 struct View;
 struct Creature;
+struct Hero;
 }  // namespace sacred::game
 namespace sacred::interact {
 class Interaction;
@@ -34,7 +36,7 @@ class Interaction;
 namespace sacred::flow {
 
 // Alle *.route des Ordners nach Namen; wirft, wenn keine da ist. Eine andere Klasse als 1 (Seraphim, Nummern wie bei
-// -class) spielt 01_start, die Routen aus dem Unterordner klasse<n> und dann die gemeinsamen ab 09_porto.
+// -class) spielt 01_start, die Routen aus dem Unterordner klasse<n> und dann die gemeinsamen ab 09_beute.
 std::vector<RouteSection> load_routes(const std::string& dir, int hero_class = 1);
 // Platz der Klasse in der Heldenwahl (Figur 0 bis 7), -1 für eine Klasse, die es nicht gibt.
 int hero_figure_index(int hero_class);
@@ -127,8 +129,8 @@ private:
     Step step_answer(AutopilotView& v, int button);
     Step step_close(AutopilotView& v);
     Step step_talk(AutopilotView& v, const RouteStep& s);
-    Step touch_object(AutopilotView& v, const game::WorldObject& o);
     Step step_open(AutopilotView& v, const RouteStep& s);
+    Step open_container(AutopilotView& v, const game::WorldObject& box);  // done once it is open
     // Klick auf die Klickfläche eines Skripts (MouseEvent) an der Zelle, auch wenn sie nicht begehbar ist.
     Step step_area(AutopilotView& v, const RouteStep& s);
     Step step_walk(AutopilotView& v, int cx, int cy, int radius);
@@ -142,6 +144,17 @@ private:
     };
     bool march_goal(AutopilotView& v, const RouteStep& s, MarchGoal& g);
     Step step_hunt(AutopilotView& v, const RouteStep& s);
+    struct Hunt;  // what the step names: the place, whom he has to kill and whom he leaves alone
+    uint32_t next_foe(game::GameSession& s, const Hunt& hunt) const;
+    bool turned_foe_near(game::GameSession& s, const Hunt& hunt) const;
+    Step fight_foe(AutopilotView& v, const game::Creature& c, bool named);
+    // His blow is under way; an approach that gets nowhere ends it.
+    void watch_blow(game::GameSession& s, const game::Creature& c, bool named);
+    // He gets nowhere with this foe. One without a name he leaves alone; around the named one he tries each free cell
+    // once (strike_from_sides), and when no blow lands the step fails with a line about him (named_lives).
+    void leave_foe(game::GameSession& s, const game::Creature& c, bool named, const std::string& why);
+    Step strike_from_sides(AutopilotView& v, const game::Creature& c);
+    Step named_lives(game::GameSession& s, const game::Creature& c, const char* why);
     Step step_loot(AutopilotView& v, const RouteStep& s);
     Step step_equip(AutopilotView& v);
     Step step_buy(AutopilotView& v, const RouteStep& s);
@@ -166,10 +179,22 @@ private:
     // Handgriffe, die jederzeit dazwischenkommen: Hilfetexte schließen, Heiltrank, Angreifer abwehren.
     bool drink(AutopilotView& v);  // a healing potion when the next blows could kill him
     bool interrupt(AutopilotView& v, const RouteStep& s);
+    uint32_t pick_enemy(game::GameSession& session, const RouteStep& s, uint32_t archer);
+    bool strike_back(AutopilotView& v, game::GameSession& session, uint32_t enemy, bool moving);
+    bool chores(AutopilotView& v, game::GameSession& session, const RouteStep& s, bool foes_near);
+    // The parts of frame().
+    ScriptFrame emit();
+    void count_help(game::GameSession& session);
+    void play(AutopilotView& v, const Micro& m);
+    void aim(AutopilotView& v, const Micro& m);
+    bool end_section(AutopilotView& v, game::GameSession* session);
+    bool skip_taken_gate(AutopilotView& v, game::GameSession& session, const RouteStep& s);
+    void watch_still(AutopilotView& v, const game::Hero& h, const RouteStep& s);
     // Ein Handgriff beim Verteilen der Punkte; false, wenn nichts (mehr) zu tun ist.
     bool train(AutopilotView& v);
     // Ein Klick auf den Boden Richtung Zelle; solange der Held noch läuft, wartet er ihn ab (höchstens 2 s).
     void walk_click(AutopilotView& v, int cx, int cy);
+    // A click on this foe, or on the way to him while no point of him is in the picture.
     void attack_click(AutopilotView& v, uint32_t enemy, bool right = false);
     void use_click(AutopilotView& v, uint32_t id, bool creature = false);
     // Geht auf die Kreatur zu; true, wenn er nah genug zum Ansprechen steht.
@@ -225,37 +250,6 @@ private:
     bool film_runs_ = false;            // a film was on in the frame before
     int films_ = 0, films_before_ = 0;  // films that began in this step and in the step before
 
-    struct StepState {  // Zustand des laufenden Schritts, bei jedem neuen Schritt geleert
-        int phase = 0;
-        int quiet = 0;  // Bilder ohne etwas zu tun
-        int tries = 0;
-        uint32_t serial = 0, item = 0, target = 0;
-        uint64_t since = 0;  // "wait": the frame it began
-        int sold = 0;        // "buy": items sold before buying
-        int menus = 0;       // how often the game menu was in the way
-        // "buy": visits that ended with a sold out shop, clicks on the merchant, the visit he walks up blindly for
-        int visits = 0, spoken = 0, blind_visit = -1;
-        int had = 0;                           // "buy": healing potions before the last purchase
-        bool closing = false, sorted = false;  // "buy": nothing more to buy, sells the other potions; sorted up
-        double last_x = 0, last_y = 0;
-        int stuck = 0;
-        double far_x = 0, far_y = 0;  // Platz vor acht Klicks: wer hin und her läuft, kommt nicht voran
-        int far_n = 0, wander = 0;
-        int jump_x = 0, jump_y = 0;  // "gate": die Zelle des letzten Bildes, ein Sprung ist der Teleport
-        bool onto = false;           // "gate": he has to step onto the cell itself
-        int onto_tries = 0;
-        uint64_t walked = 0;  // Bild des letzten Klicks zum Laufen
-        std::map<uint32_t, int> attempts;
-        double held_x = 0, held_y = 0;  // "hunt": where he stood at the last look at an approach
-        int held = 0;                   // and the looks in a row without a step
-        std::set<uint32_t> refused;
-        // "march": der geplante Weg, wie weit er darauf ist, sein Ziel und die Stellen, an denen er hing.
-        std::vector<game::CellPos> way;
-        size_t along = 0;
-        int goal_x = 0, goal_y = 0, goal_floor = -1;
-        std::set<int> avoid;
-        std::set<int> sectors;  // "march" while wary: those he planned in
-    };
     StepState st_;
     // Verteilen der Punkte, über Schritte hinweg.
     bool training_ = false;
@@ -271,10 +265,10 @@ private:
         int vain = 0;    // arts in a row that took none of it
     };
     ArtTry art_try_;
-    int arts_used_ = 0, scavenged_ = 0;  // für den Bericht
-    int sold_ = 0, bought_ = 0;          // items sold and healing potions bought, for the report
-    int resting_ = 0, rested_ = 0, aim_misses_ = 0, outside_ = 0;  // rest frames, foe clicks missed or left of view
-    RouteStep errand_;                                             // the detour to a merchant; empty verb: none
+    int arts_used_ = 0, scavenged_ = 0;              // für den Bericht
+    int sold_ = 0, bought_ = 0;                      // items sold and healing potions bought, for the report
+    int resting_ = 0, rested_ = 0, aim_misses_ = 0;  // rest frames, clicks that found no point of the foe
+    RouteStep errand_;                               // the detour to a merchant; empty verb: none
     uint64_t errand_since_ = 0, errand_limit_ = 0;
     std::deque<RouteStep> supply_;             // what is left to do of a way back for potions
     std::map<uint32_t, game::CellPos> shops_;  // merchants he traded with, by creature
@@ -288,6 +282,7 @@ private:
     bool sort_due_ = false;                                          // loot fits by its cells, but not in one piece
     uint64_t foe_leave_until_ = 0;                                   // until this frame he walks instead of striking
     int health_ = 0, blow_ = 0;                                      // health at the last look, the hardest blow
+    uint64_t hurt_until_ = 0;                                        // until this frame the last hit counts as recent
     int still_x_ = -1, still_y_ = -1, gate_x_ = -99, gate_y_ = -99;  // gate: the one he last went through
     uint32_t scav_target_ = 0;                                       // Beute, zu der er unterwegs ist
     uint64_t still_since_ = 0;                                       // seit wann der Held auf derselben Zelle steht

@@ -50,6 +50,7 @@ NetPlay::NetPlay(const Vfs& vfs, const UiSettings& settings) {
         const int v = std::atoi(p);
         if (v > 0 && v < 65536) port_ = uint16_t(v);
     }
+    match_report_ = settings.match_report || arg_flag("-matchreport");
     player_name_ = arg_value("-name") ? arg_value("-name") : settings.player_name;
     std::vector<std::string> mods;
     for (const ModInfo& m : vfs.mods().mods()) mods.push_back(m.folder + " " + m.version);
@@ -173,6 +174,7 @@ bool NetPlay::start_host(const game::HeroChoice& h, const MultiplayerChoice& c, 
     if (!c.player_name.empty()) player_name_ = c.player_name;
     host_ = std::make_unique<net::NetHost>(*host_sock_, ss, identity(h.hero_class), seed());
     if (master_.valid()) host_->set_master(master_);
+    begin_match_report();
     underworld_ = h.underworld;
     session_name_ = ss.name;
     char line[200];
@@ -288,12 +290,50 @@ void NetPlay::update(double now) {
     now_ = now;
     if (host_) {
         host_->update(now);
+        match_.measure(*host_, now);
         handle_events(host_->take_events(), now);
     }
     if (client_) {
         client_->update(now);
         handle_events(client_->take_events(), now);
     }
+    match_.pump(now);
+    report_performance();
+}
+
+// A hidden run may only reach a master server on this computer.
+void NetPlay::begin_match_report() {
+    const bool local = (master_.ip >> 24) == 127;
+    match_.begin({RESACRED_VERSION, {match_report_, background_mode() && !local}, master_, [](const std::string& line) {
+                      log_line("%s", line.c_str());
+                  }});
+}
+
+void NetPlay::report_performance() {
+    if (!perf_) return;
+    std::vector<std::string> names;
+    const auto peer = [&](const std::string& name, double rtt) {
+        perf_->peer(name, rtt < 0 ? -1.0 : rtt * 1000.0);
+        names.push_back(name);
+    };
+    if (host_) {
+        for (const net::RemotePlayer& p : host_->players()) {
+            // Players without a name all get the same one, so a second one carries its number.
+            const bool taken = std::find(names.begin(), names.end(), p.name) != names.end();
+            peer(taken ? p.name + " (" + std::to_string(p.id) + ")" : p.name, p.rtt);
+        }
+    } else if (client_) {
+        peer("", client_->connected() ? client_->rtt() : -1.0);
+    }
+    if (host_ || client_) {
+        const net::ConnectionStats s = host_ ? host_->stats() : client_->stats();
+        perf_->packets(s.sent, s.received);
+        for (const std::string& old : perf_peers_)
+            if (std::find(names.begin(), names.end(), old) == names.end()) perf_->drop_peer(old);
+    } else {
+        perf_->no_network();
+    }
+    perf_peers_ = std::move(names);
 }
 
 const game::HeroSetup& NetPlay::class_setup(game::GameSession& s, uint32_t hero_class) {
@@ -326,6 +366,7 @@ void NetPlay::enter_game(game::GameSession& s, scene::ActorModels& models, Textu
 }
 
 void NetPlay::world_frame(game::GameSession& s, interact::Interaction* in, double now, double dt) {
+    if (host_ && s.host().campaign_over()) match_.campaign_finished();
     if (!s.has_combat()) return;
     if (host_) {
         if (!host_world_) host_world_ = std::make_unique<coop::HostWorld>(*host_, s);
@@ -508,6 +549,7 @@ void NetPlay::say(const std::string& text) {
 void NetPlay::leave(double now) {
     drop_world();
     if (host_) {
+        match_.send(*host_, now);
         host_->close(now);
         system_line("Sitzung beendet", now);
     }

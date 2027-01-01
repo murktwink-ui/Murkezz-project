@@ -1,19 +1,17 @@
 # Help us test
 
-You need your own copy of Sacred Gold and an evening. No code, no tools. The best testers are people who remember how the game felt.
+re-sacredgold is an unofficial fan-made engine for Sacred Gold, and it gets better with every fan who tries it. You need your own copy of Sacred Gold and an evening. No code, no tools. The best testers are people who remember how the game felt.
 
 The automated tests know that the main quest can be walked through. They do not know whether a fight feels right. That is what we ask you for.
 
 ## What the current release can play
 
-[Release 0.19.0](https://github.com/maluramichael/re-sacredgold/releases/latest): the Ancaria campaign through acts I and II and into act III, up to the rebel camp below the capital. That far the main quest has been played through automatically with the Seraphim. After the camp the way is not proven in this release. Other classes and the Underworld campaign start and can be played, but nobody has taken them far.
-
-The development version (build it yourself, [building.md](building.md)) reaches the credits of the Ancaria campaign with the Seraphim. That comes with the next release.
+How far [release 0.20.0](https://github.com/maluramichael/re-sacredgold/releases/latest) can be played stands in the box at the top of the [README](../README.md).
 
 ## How it works
 
 1. Install the [latest release](https://github.com/maluramichael/re-sacredgold/releases/latest) and point it to your game ([manual](manual.md)).
-2. Pick a row from the table. To get somewhere fast, tick "Cheat, teleporter and developer tabs in the in-game menu" on the Workshop page of the launcher, start the game, press F10 (in the main menu or in the game) and use the Teleporters tab: it goes into every cave and dungeon and every area of the world, with the hero as you carry it, new, or with everything. "Try a place" on the same page starts at prepared spots.
+2. Pick a row from the table. To get somewhere fast, enable **Cheats** on the launcher's Game page, start the game, press F10 (in the main menu or in the game) and use the teleporter rows in the **Cheats** tab: it goes into every cave and dungeon and every area of the world, with the hero as you carry it, new, or with everything. Developers can start prepared spots with `tools/try.py`, which reads `tools/try.txt`.
 3. Play it next to the original: the real game if you can run it, otherwise the video.
 4. [Open an issue](https://github.com/maluramichael/re-sacredgold/issues/new/choose) and tell us what differs. "Everything felt right" is a useful report too.
 

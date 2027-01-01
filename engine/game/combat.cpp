@@ -625,6 +625,7 @@ bool Combat::attack(uint32_t id) {
         hero_.phase = HeroFight::Phase::Approach;
         hero_.phase_time = 0;
         hero_.repath = 0;
+        hero_.sought_x = hero_.sought_y = -1;
     }
     return true;
 }
@@ -1026,7 +1027,7 @@ void Combat::world_tick() {
                 }
         rules::RegenSituation sit = rules::RegenSituation::NoEnemy;
         if (nearest <= kStanceRange || time_ < hero_.fight_until)
-            sit = rules::RegenSituation::InFight;
+            sit = rules::RegenSituation::InFight, hero_.survived += kTick;
         else if (nearest <= kEnemyNear)
             sit = rules::RegenSituation::EnemyNear;
         float factor = 1.0f;
@@ -1056,8 +1057,6 @@ void Combat::face_hero_to(double x, double y) {
 }
 
 void Combat::update_hero(double dt, bool tick) {
-    Game& g = s_.game();
-    const Hero& h = g.hero();
     update_weapon();  // die Haltung folgt der Ausrüstung, nicht erst dem nächsten Schlag
     hero_.phase_time += dt;
     if (hero_.hit_clip >= 0) {
@@ -1085,28 +1084,18 @@ void Combat::update_hero(double dt, bool tick) {
     const bool target_alive =
         t && f && f->phase != CreatureFight::Phase::Dying && f->phase != CreatureFight::Phase::Dead;
 
+    bool chain = false;
     if (hero_.phase == HeroFight::Phase::Strike) {
-        // Treffer, Ende und Kette eines Schlags fallen im Original auf den Takt der Welt (0x5375C0, ai.md "The
-        // world's tick", dort gemessen): der Treffer im ersten Takt nach seinem Anteil.
-        if (!tick) return;
-        if (!hero_.hits_done && hero_.phase_time >= hero_.hit_at) {
-            hero_.hits_done = 1;
-            if (hero_ranged()) {  // der Pfeil verlässt die Sehne (arrow trifft, was zuerst im Weg steht)
-                arts_->loose_arrow(target_alive ? t->x : hero_.aim_x, target_alive ? t->y : hero_.aim_y);
-            } else if (target_alive) {
-                hero_land_hit(*t);
-            }
-        }
-        if (hero_.hits_done == 1 && hero_.second_hit_at > 0 && hero_.phase_time >= hero_.second_hit_at) {
-            hero_.hits_done = 2;
-            if (target_alive) hero_land_hit(*t);
-        }
-        // Kette (fight.md "Melee"): ein gehaltener Angriff beginnt den nächsten Schlag 0,2 / (Tempo / 100) s vor dem
-        // Ende des laufenden (gesehen: Seraphim mit Tempo 154 schlägt alle 0,78 bis 0,92 s).
-        const bool chain =
+        // A hit falls on the world's tick, the first one after its share of the motion (0x5375C0). The end of a last
+        // strike does too, but the next strike of a chain waits as a queued motion and starts in the very frame in
+        // which the running one has no more left than the blend time (0x594763): blows 0.867 s apart on average, seen
+        // as 0.8 or 0.9 s (docs/module-combat.md "Counted fights").
+        if (tick) hero_strike_hits(target_alive ? t : nullptr);
+        // The blend time is 0.2 / (speed / 100) s (0x593320).
+        chain =
             target_alive && (hero_.held || hero_.until_dead) && hero_.hits_done >= (hero_.second_hit_at > 0 ? 2 : 1);
         const double lead = chain ? 0.2 / (std::max)(0.01, double(hero_block().attack_speed) / 100.0) : 0.0;
-        if (hero_.phase_time >= hero_.strike_len - lead) {
+        if ((tick || chain) && hero_.phase_time >= hero_.strike_len - lead) {
             hero_.phase = HeroFight::Phase::Idle;
             hero_.phase_time = 0;
             const bool again = target_alive && (hero_.held || hero_.until_dead || hero_.strikes_left > 0);
@@ -1133,39 +1122,68 @@ void Combat::update_hero(double dt, bool tick) {
         if (!(hero_.held || hero_.until_dead || hero_.strikes_left > 0)) return;
         hero_.phase = HeroFight::Phase::Approach;
     }
-    // Herankommen: Band bis R + 45 (fight.md "The hero's attack").
-    const double d = dist(t->x, t->y, h.x, h.y);
+    hero_approach(*t, dt, tick, chain);
+}
+
+// The hits of the hero's running strike on the world's tick; target: the one he strikes while it lives, else null.
+void Combat::hero_strike_hits(Creature* target) {
+    if (!hero_.hits_done && hero_.phase_time >= hero_.hit_at) {
+        hero_.hits_done = 1;
+        if (hero_ranged()) {  // der Pfeil verlässt die Sehne (arrow trifft, was zuerst im Weg steht)
+            arts_->loose_arrow(target ? target->x : hero_.aim_x, target ? target->y : hero_.aim_y);
+        } else if (target) {
+            hero_land_hit(*target);
+        }
+    }
+    if (hero_.hits_done == 1 && hero_.second_hit_at > 0 && hero_.phase_time >= hero_.second_hit_at) {
+        hero_.hits_done = 2;
+        if (target) hero_land_hit(*target);
+    }
+}
+
+// Herankommen: Band bis R + 45 (fight.md "The hero's attack").
+void Combat::hero_approach(Creature& t, double dt, bool tick, bool chain) {
+    Game& g = s_.game();
+    const Hero& h = g.hero();
+    const double d = dist(t.x, t.y, h.x, h.y);
     // Unter 1018 und 1019 schießt der Held (game/arts.h).
-    if (d < 600.0 && t->floor == h.floor && arts_->shoots(d) && sees_cell(*t, h.cell_x(), h.cell_y())) {
+    if (d < 600.0 && t.floor == h.floor && arts_->shoots(d) && sees_cell(t, h.cell_x(), h.cell_y())) {
         if (tick) {
             g.stop();
-            arts_->begin_shot(*t);
+            arts_->begin_shot(t);
             hero_.phase = HeroFight::Phase::Idle;
             if (hero_.strikes_left > 0) --hero_.strikes_left;
         }
         return;
     }
-    double band = reach_to(t->id) + 45.0;
+    double band = reach_to(t.id) + 45.0;
     if (hero_ranged()) {
-        const bool seen = sees_cell(*t, h.cell_x(), h.cell_y());
+        const bool seen = sees_cell(t, h.cell_x(), h.cell_y());
         if (d > kShootRange || !seen) hero_.come_on = true;
         band = !seen ? 0.0 : (hero_.come_on ? kComeOnRange : kShootRange);
     }
-    if (d > band || t->floor != h.floor) {
-        hero_.repath -= dt;
-        if (hero_.repath <= 0 || h.gait == Gait::Stand) {
-            hero_.repath = 0.3;
-            if (!g.walk_to(t->x, t->y, t->floor)) {
-                cancel();
-                return;
-            }
-        }
+    if (d > band || t.floor != h.floor) {
+        hero_follow(t, dt);
         return;
     }
     g.stop();
     hero_.come_on = false;
-    face_hero_to(t->x, t->y);
-    if (tick) hero_start_strike(t->id);  // auch der Beginn eines Schlags fällt auf den Takt
+    face_hero_to(t.x, t.y);
+    if (tick || chain) hero_start_strike(t.id);  // the first strike of a chain starts on the tick
+}
+
+// The hero walks after a foe beyond his band.
+void Combat::hero_follow(const Creature& t, double dt) {
+    Game& g = s_.game();
+    hero_.repath -= dt;
+    // A new order only for a foe that has moved: the melee just writes his place (0x4E4726), and the walk searches
+    // again for another place alone (0x4F5EF3). Each search can turn him round beside a corner.
+    const bool moved = t.x != hero_.sought_x || t.y != hero_.sought_y;
+    const bool due = (hero_.repath <= 0 && moved) || g.hero().gait == Gait::Stand;
+    if (!due) return;
+    hero_.repath = 0.3;
+    hero_.sought_x = t.x, hero_.sought_y = t.y;
+    if (!g.walk_to(t.x, t.y, t.floor)) cancel();
 }
 
 void Combat::hero_start_strike(uint32_t target) {
@@ -1212,9 +1230,13 @@ void Combat::hero_land_hit(Creature& c, const rules::StrikeContext* art, float a
     ctx.attacker_player = true;
     ctx.attacker_weapon = holds_weapon(hero_.weapon_type);
     if (art) ctx = *art;
+    ctx.survival_minutes = hero_.survival_minutes();
     ctx.event_factor *= (arrow > 0 ? arrow : 1.0f) * arts_->berserk_factor() * arts_->death_call_factor();
     if (c.remote && strike_hook_) {  // Mehrspieler: der Host rechnet
         if (cheat_kill_) ctx.fixed_damage[0] = 60000.0f;
+        // ponytail: the packet has no field for the minutes, so the bonus goes after the resistance instead of before
+        // it. Send them with the next change of the protocol.
+        ctx.event_factor *= rules::survival_damage_factor(balance_, ctx.survival_minutes);
         f->ring = time_ + kRingShow;
         hero_.fight_until = time_ + 2.0;
         strike_hook_(c.id, ctx);
@@ -1283,6 +1305,10 @@ void Combat::kill(Creature& c, CreatureFight& f, Slayer by) {
         hero_.until_dead = false;
         hero_.strikes_left = 0;
     }
+    if ((by_hero && !killer_player_) || by == Slayer::Follower) {
+        const float defense = rules::creature_defense(balance_, f.block, difficulty_);
+        s_.character().set_last_foe({uint32_t(c.type), int(std::clamp(defense, 0.0f, 65535.0f))});
+    }
     // Beute und Erfahrung nur für den Helden und die Seinen (ohne Töter vermutet nichts davon).
     if (by == Slayer::Hero || by == Slayer::Follower)
         if (const CreatureRecord* rec = s_.data().creatures.find(uint32_t(c.type))) reward(c, f, *rec);
@@ -1349,27 +1375,44 @@ void Combat::reward(Creature& c, const CreatureFight& f, const CreatureRecord& r
         for (uint32_t t : s_.character().inventory().worn_types())
             if (t) dc.worn.push_back(t);
     }
+    if (!killer) dc.fight_minutes = hero_.survival_minutes();
     dc.luck = killer ? killer->block.luck : hero_block().luck;  // 840
     dc.greed = killer ? 0 : own_greed();                        // the Dwarf's 55 (effect 42)
     if (const ScriptDrop* sd = s_.host().drop_of(c.type)) {     // SetDrop (0x4B06D0)
         dc.script_item = uint32_t(sd->item);
         dc.script_chance = sd->chance;
     }
-    for (const rules::DropItem& d : rules::roll_drops(loot_, random_, dc)) {
-        // Ort: die Leiche (items.md "On the ground": durch einen Fehler des Originals landet die Beute etwa eine
-        // Einheit neben ihr); den Wurf auf den Boden macht das Paket interact.
-        LootDrop drop;
-        drop.item = d;
-        drop.x = c.x;
-        drop.y = c.y;
-        drop.floor = c.floor;
-        drop.from_creature = c.id;
-        drop.time = time_;
-        drops_.push_back(drop);
-        ++stats_.drops;
-        emit(CombatEvent::Kind::Loot, 0, c.id, int(drops_.size() - 1), c.x, c.y, c.floor);
-    }
+    for (const rules::DropItem& d : rules::roll_drops(loot_, random_, dc)) lay_down(c, d);
     pay_experience(c, f, rec, killer);
+}
+
+// Ort: die Kreatur (items.md "On the ground": durch einen Fehler des Originals landet die Beute etwa eine Einheit
+// neben der Leiche); den Wurf auf den Boden macht das Paket interact.
+void Combat::lay_down(const Creature& c, const rules::DropItem& item) {
+    LootDrop drop;
+    drop.item = item;
+    drop.x = c.x;
+    drop.y = c.y;
+    drop.floor = c.floor;
+    drop.from_creature = c.id;
+    drop.time = time_;
+    drops_.push_back(drop);
+    ++stats_.drops;
+    emit(CombatEvent::Kind::Loot, 0, c.id, int(drops_.size() - 1), c.x, c.y, c.floor);
+}
+
+void Combat::drop_weapon(Creature& c, const CreatureFight& f) {
+    const uint32_t type = creature_weapon(c);
+    if (!type) return;
+    const rules::DifficultyRules dr = rules::difficulty_rules(balance_, difficulty_);
+    rules::DropItem item;
+    item.type = type;
+    item.category = item.rolled_category = rules::cat::Weapon;
+    item.level = rules::bronze_level(f.level, dr.off_level_proz, dr.base_off_level);
+    item.values = rules::make_item(loot_, random_, type, item.level, difficulty_).values;
+    lay_down(c, item);
+    c.equipment.erase(std::remove(c.equipment.begin(), c.equipment.end(), int32_t(type)), c.equipment.end());
+    refresh_block(c.id);
 }
 
 // Erfahrung (rules::kill_experience, 0x57D860).
@@ -1412,6 +1455,7 @@ void Combat::hero_dies() {
     HeroInventory& inv = s_.character().inventory();
     inv.set_gold(inv.gold() - rules::death_gold_toll(inv.gold(), difficulty_));
     ++hero_.deaths;
+    hero_.survived = 0;  // 0x4246D0
     ++stats_.hero_deaths;
     s_.events().emit(events::HeroDeath{hero_level()});
     emit(CombatEvent::Kind::HeroDeath, 0, 0, 0, h.x, h.y, h.floor, hero_.voice, 7);
@@ -1477,78 +1521,17 @@ void Combat::update_creature(Creature& c, CreatureFight& f, double dt, bool tick
         }
         return;
     }
-    const Hero& h = s_.game().hero();
     // Mehrspieler: wer einen Helden angreift, hält sich an den nächsten (Wechsel nur zwischen den Takten des Schlags).
     if (!remote_.empty() && tick && f.phase == CreatureFight::Phase::Engaged &&
         (f.target == 0 || is_remote_hero_id(f.target)))
         f.target = pick_player_target(c, f);
-    // Ort und Zustand des Gegners: der Held, ein Held eines Spielers oder die Kreatur eines Attack.
-    double tx = h.x, ty = h.y;
-    int tcx = h.cell_x(), tcy = h.cell_y(), tfloor = h.floor;
-    int r = reach_to(c.id);
-    bool lost = hero_dead();
-    if (is_remote_hero_id(f.target)) {
-        const RemoteHero* rh = remote_hero(uint8_t(f.target - kRemoteHeroBase));
-        lost = !rh || rh->dead || !rh->has_block;
-        if (rh) {
-            tx = rh->x, ty = rh->y;
-            tcx = unit_to_cell(rh->x), tcy = unit_to_cell(rh->y), tfloor = rh->floor;
-            r = reach_to_remote(c, *rh);
-        }
-        if (lost && f.phase != CreatureFight::Phase::Strike) {
-            stand_down(c, f);
-            return;
-        }
-    } else if (f.target) {
-        const Creature* t = creature(f.target);
-        const CreatureFight* tf = fight(f.target);
-        lost = !t || (tf && is_down(*tf));
-        if (t) {
-            tx = t->x, ty = t->y;
-            tcx = t->cell_x(), tcy = t->cell_y(), tfloor = t->floor;
-            r = (type_size(c.type, creature_weapon(c) != 0) + type_size(t->type, creature_weapon(*t) != 0)) / 2;
-        }
-        if (lost && f.phase != CreatureFight::Phase::Strike) {
-            stand_down(c, f);
-            return;
-        }
+    const FoeSpot foe = foe_spot(c, f);
+    if (f.target && foe.lost && f.phase != CreatureFight::Phase::Strike) {
+        stand_down(c, f);
+        return;
     }
-    const double d = dist(c.x, c.y, tx, ty);
     if (f.phase == CreatureFight::Phase::Strike) {
-        if (!tick) return;  // Treffer, Ende und Kette auf dem Takt der Welt, wie beim Helden
-        if (!f.hit_done && f.phase_time >= f.hit_at) {
-            f.hit_done = true;
-            if (arts_->confused(c.id)) {
-                // confused mid-strike: nothing lands
-            } else if (f.cast.spell) {
-                spells_->act(c, f);
-                if (f.phase != CreatureFight::Phase::Strike) return;  // the hero fell by it
-            } else if (f.target) {
-                strike_creature(c, f);
-                if (f.phase != CreatureFight::Phase::Strike) return;  // das Ziel ist gefallen
-            } else {
-                creature_land_hit(c, f);
-                if (hero_dead()) return;
-            }
-        }
-        if (f.phase_time >= f.strike_len) {
-            // Kette (fight.md "The strike's end and its chain"): Ziel lebt, steht näher als R + 30 und ist zu sehen;
-            // Typen mit Marke dann in einem von vier Fällen, alle anderen immer.
-            const bool chain = !f.cast.spell && !lost && !arts_->confused(c.id) && d < r + 30.0 &&
-                               sees_cell(c, tcx, tcy) && (!chain_marked(c.type) || (random_.next() & 3) == 0);
-            if (chain)
-                creature_start_strike(c, f, true);
-            else {
-                // Die KI braucht danach zwei Takte (Zustand 4: Unterzustand 6, dann 2; übernommen, fight.md).
-                f.pause = !f.cast.spell;
-                // An ally's cast ends idle: she has no fight to stay in (creature_specials.cpp).
-                const bool ally_cast = f.cast.spell && !f.hostile;
-                if (ally_cast) f.target = 0;
-                f.cast.spell = 0;
-                f.phase = ally_cast ? CreatureFight::Phase::Idle : CreatureFight::Phase::Engaged;
-                f.phase_time = 0;
-            }
-        }
+        if (tick) update_strike(c, f, foe);  // Treffer, Ende und Kette auf dem Takt der Welt, wie beim Helden
         return;
     }
     if (f.phase == CreatureFight::Phase::Flee) {
@@ -1564,48 +1547,124 @@ void Combat::update_creature(Creature& c, CreatureFight& f, double dt, bool tick
         f.pause = false;
         return;
     }
+    decide_engaged(c, f, foe);
+}
+
+// Ort und Zustand des Gegners: der Held, ein Held eines Spielers oder die Kreatur eines Attack.
+Combat::FoeSpot Combat::foe_spot(const Creature& c, const CreatureFight& f) const {
+    const Hero& h = s_.game().hero();
+    FoeSpot foe;
+    foe.x = h.x, foe.y = h.y;
+    foe.cell_x = h.cell_x(), foe.cell_y = h.cell_y(), foe.floor = h.floor;
+    foe.reach = reach_to(c.id);
+    foe.lost = hero_dead();
+    if (is_remote_hero_id(f.target)) {
+        const RemoteHero* rh = remote_hero(uint8_t(f.target - kRemoteHeroBase));
+        foe.lost = !rh || rh->dead || !rh->has_block;
+        if (rh) {
+            foe.x = rh->x, foe.y = rh->y;
+            foe.cell_x = unit_to_cell(rh->x), foe.cell_y = unit_to_cell(rh->y), foe.floor = rh->floor;
+            foe.reach = reach_to_remote(c, *rh);
+        }
+    } else if (f.target) {
+        const Creature* t = creature(f.target);
+        const CreatureFight* tf = fight(f.target);
+        foe.lost = !t || (tf && is_down(*tf));
+        if (t) {
+            foe.x = t->x, foe.y = t->y;
+            foe.cell_x = t->cell_x(), foe.cell_y = t->cell_y(), foe.floor = t->floor;
+            foe.reach = (type_size(c.type, creature_weapon(c) != 0) + type_size(t->type, creature_weapon(*t) != 0)) / 2;
+        }
+    }
+    foe.dist = dist(c.x, c.y, foe.x, foe.y);
+    return foe;
+}
+
+void Combat::update_strike(Creature& c, CreatureFight& f, const FoeSpot& foe) {
+    if (!f.hit_done && f.phase_time >= f.hit_at) {
+        f.hit_done = true;
+        if (arts_->confused(c.id)) {
+            // confused mid-strike: nothing lands
+        } else if (f.cast.spell) {
+            spells_->act(c, f);
+            if (f.phase != CreatureFight::Phase::Strike) return;  // the hero fell by it
+        } else if (f.target) {
+            strike_creature(c, f);
+            if (f.phase != CreatureFight::Phase::Strike) return;  // das Ziel ist gefallen
+        } else {
+            creature_land_hit(c, f);
+            if (hero_dead()) return;
+        }
+    }
+    if (f.phase_time >= f.strike_len) end_strike(c, f, foe);
+}
+
+void Combat::end_strike(Creature& c, CreatureFight& f, const FoeSpot& foe) {
+    // Kette (fight.md "The strike's end and its chain"): Ziel lebt, steht näher als R + 30 und ist zu sehen;
+    // Typen mit Marke dann in einem von vier Fällen, alle anderen immer.
+    const bool chain = !f.cast.spell && !foe.lost && !arts_->confused(c.id) && foe.dist < foe.reach + 30.0 &&
+                       sees_cell(c, foe.cell_x, foe.cell_y) && (!chain_marked(c.type) || (random_.next() & 3) == 0);
+    if (chain) {
+        creature_start_strike(c, f, true);
+        return;
+    }
+    // Die KI braucht danach zwei Takte (Zustand 4: Unterzustand 6, dann 2; übernommen, fight.md).
+    f.pause = !f.cast.spell || f.cast.spell == kBowShot;  // the shot: 0x4DCB80, 0x53AB6F
+    // An ally's cast ends idle: she has no fight to stay in (creature_specials.cpp).
+    const bool ally_cast = f.cast.spell && !f.hostile;
+    if (ally_cast) f.target = 0;
+    f.cast.spell = 0;
+    f.phase = ally_cast ? CreatureFight::Phase::Idle : CreatureFight::Phase::Engaged;
+    f.phase_time = 0;
+}
+
+void Combat::decide_engaged(Creature& c, CreatureFight& f, const FoeSpot& foe) {
     // Der Befehl eines Skripts gegen eine Kreatur hält keine Leine zur Heimat (eigene Festlegung).
     const double home = f.target && !is_remote_hero_id(f.target) ? 0.0 : dist(c.x, c.y, c.home_x, c.home_y);
-    if (lost || d > kGiveUp || home > kLeash || c.floor != tfloor) {
+    if (foe.lost || foe.dist > kGiveUp || home > kLeash || c.floor != foe.floor) {
         stand_down(c, f);
         s_.brain().order_walk(c, c.home_x, c.home_y, Stride::Walk);
         return;
     }
-    // Flucht, nicht für die Klassen 1 und 5 (fight.md "Melee: the AI's state 4").
     const CreatureRecord* rec = s_.data().creatures.find(uint32_t(c.type));
     const int creature_class = rec ? rec->creature_class : 0;
-    if (!f.target && !f.fled && !f.block.boss && creature_class != 1 && creature_class != 5 &&
-        f.health * 3 <= f.block.max_health && d < kFleeRange && hero_.phase != HeroFight::Phase::Strike &&
-        random_.next() % 8 == 0) {
-        const double ax = (c.x - h.x) / (std::max)(d, 1.0), ay = (c.y - h.y) / (std::max)(d, 1.0);
-        if (s_.brain().order_walk(c, c.x + ax * kFleeDistance, c.y + ay * kFleeDistance, Stride::Run)) {
-            f.fled = true;
-            f.phase = CreatureFight::Phase::Flee;
-            f.phase_time = 0;
-            ++stats_.flights;
-            return;
-        }
-    }
+    if (try_flee(c, f, foe.dist, creature_class)) return;
     const bool confused = arts_->confused(c.id);  // it comes on and stands, no strike and no cast (0x4E0509)
-    if (!confused && spells_->decide(c, f, d, r)) return;
-    if (d > r + 15.0) {
+    if (!confused && spells_->decide(c, f, foe.dist, foe.reach)) return;
+    if (foe.dist > foe.reach + 15.0) {
         // Herankommen (fight.md "Places"): Ziel ist der Ort des Helden, neu, wenn er sich weiter als 20 bewegt hat.
-        const bool moved = dist(f.order_x, f.order_y, tx, ty) > 20.0;
+        const bool moved = dist(f.order_x, f.order_y, foe.x, foe.y) > 20.0;
         if (!c.moving() || moved) {
             const Stride st = come_on_runs(random_, creature_class) ? Stride::Run : Stride::Walk;
-            if (s_.brain().order_walk(c, tx, ty, st, !c.moving())) {
-                f.order_x = tx;
-                f.order_y = ty;
+            if (s_.brain().order_walk(c, foe.x, foe.y, st, !c.moving())) {
+                f.order_x = foe.x;
+                f.order_y = foe.y;
             }
         }
         // Am Rand des Bandes anhalten.
         return;
     }
-    if (confused || !sees_cell(c, tcx, tcy)) {
+    if (confused || !sees_cell(c, foe.cell_x, foe.cell_y)) {
         if (confused) c.stride = Stride::Stand;
         return;
     }
     creature_start_strike(c, f, false);
+}
+
+// Flucht, nicht für die Klassen 1 und 5 (fight.md "Melee: the AI's state 4").
+bool Combat::try_flee(Creature& c, CreatureFight& f, double d, int creature_class) {
+    const bool flees = !f.target && !f.fled && !f.block.boss && creature_class != 1 && creature_class != 5 &&
+                       f.health * 3 <= f.block.max_health && d < kFleeRange &&
+                       hero_.phase != HeroFight::Phase::Strike && random_.next() % 8 == 0;
+    if (!flees) return false;
+    const Hero& h = s_.game().hero();
+    const double ax = (c.x - h.x) / (std::max)(d, 1.0), ay = (c.y - h.y) / (std::max)(d, 1.0);
+    if (!s_.brain().order_walk(c, c.x + ax * kFleeDistance, c.y + ay * kFleeDistance, Stride::Run)) return false;
+    f.fled = true;
+    f.phase = CreatureFight::Phase::Flee;
+    f.phase_time = 0;
+    ++stats_.flights;
+    return true;
 }
 
 void Combat::creature_start_strike(Creature& c, CreatureFight& f, bool chained) {

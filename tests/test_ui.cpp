@@ -141,11 +141,32 @@ SACRED_TEST(ui_menu_fx) {
 }
 
 // Zeile Gewaltdarstellung wie 0x81A180: nur mit VIOLENCE in der Settings.cfg und nicht 2.
+// Every combination of the switches: -ini always wins, else any unattended switch keeps the file out.
+SACRED_TEST(ui_settings_file_used) {
+    for (int mask = 0; mask < 128; ++mask) {
+        const auto bit = [mask](int i) { return (mask & (1 << i)) != 0; };
+        RunSwitches run;
+        run.autopilot = bit(0);
+        run.shot = bit(1);
+        run.quit = bit(2);
+        run.background = bit(3);
+        run.script = bit(4);
+        run.script_input = bit(5);
+        run.ini_given = bit(6);
+        const bool unattended = bit(0) || bit(1) || bit(2) || bit(3) || (bit(4) && !bit(5));
+        check(settings_file_used(run) == (bit(6) || !unattended), "switches " + std::to_string(mask));
+    }
+}
+
 SACRED_TEST(ui_violence_row) {
     check(original_shows_violence("SOUND : 1\r\nVIOLENCE : 0\r\n"), "0: die Zeile steht da");
     check(original_shows_violence("VIOLENCE : 1"), "1: auch");
     check(!original_shows_violence("VIOLENCE : 2"), "2 nimmt sie weg");
     check(!original_shows_violence("SOUND : 1\nNOVIOLENCE : 0\n"), "ohne Schlüssel fehlt sie");
+    check(original_compat_video("SOUND : 1\r\nCOMPAT_VIDEO : 1\r\n") && original_compat_video("COMPAT_VIDEO : 0"),
+          "COMPAT_VIDEO with any value");
+    check(!original_compat_video("SOUND : 1\n") && !original_compat_video("COMPAT_VIDEO : \r\nSOUND : 1\r\n"),
+          "without the line or without a value");
 }
 
 SACRED_TEST(ui_loading_bar_fill) {
@@ -192,8 +213,8 @@ SACRED_TEST_DATA(ui_loading_bar_exe) {
 // nativen Lauf zwischen zwei Aufnahmen im Sekundenabstand und ist nicht aufgenommen. Orakel-Ordner siehe
 // tests/oracle_path.h. Ausgenommen ist nur der Schriftzug im Balken.
 SACRED_TEST_DATA(ui_startup_loading_vs_oracle) {
-    const std::string oracle = test::oracle_path(game_dir, "slice1a/p01-start-036.png");
-    check(file_exists(oracle), "Orakel-Bild vorhanden: " + oracle);
+    const std::string oracle = test::native_oracle_path(game_dir, "slice1a/p01-start-036.png", __func__);
+    if (oracle.empty()) return;
     const Image want = load_image_file(oracle);
     fonts_registered(game_dir);
     const GameData& gd = game_data(game_dir);
@@ -235,9 +256,8 @@ SACRED_TEST_DATA(ui_startup_loading_vs_oracle) {
 
 SACRED_TEST_DATA(ui_newgame_loading_vs_oracle) {
     // Ladebild beim neuen Spiel gegen das Orakel (slice1a p05-laden-004: Schritt "Scripts", Füllung 755 Pixel).
-    const std::string oracle = test::oracle_path(game_dir, "slice1a/p05-laden-004.png");
-    check(file_exists(oracle), "Orakel-Bild vorhanden: " + oracle);
-    if (!file_exists(oracle)) return;
+    const std::string oracle = test::native_oracle_path(game_dir, "slice1a/p05-laden-004.png", __func__);
+    if (oracle.empty()) return;
     const Image want = load_image_file(oracle);
     fonts_registered(game_dir);
     const GameData& gd = game_data(game_dir);
@@ -897,19 +917,50 @@ SACRED_TEST(ui_settings_file) {
     s.ui_scale = 1.5f;
     s.ui_integer = true;
     s.music_volume = 35;
+    s.cheats = true;
     s.renderer = "gdi";
     const UiSettings back = parse_settings(format_settings(s));
     check(back == s, "Einstellungen: schreiben und lesen ergibt dasselbe");
+    const std::string release_019 =
+        "resolution = 1920x1080\nwindow = exclusive\nvsync = yes\nskip_intro = true\ncheats = 1\n";
+    const std::string shared_keys =
+        "width = 1920\nheight = 1080\nwindow = fullscreen\nvsync = 1\nskip_intro = 1\ncheats = 1\n";
+    check(parse_settings(release_019) == parse_settings(shared_keys),
+          "release 0.19.0 keys and shared launcher keys load the same settings");
+    const std::string migrated = format_settings(parse_settings(release_019), release_019);
+    check(migrated.find("resolution =") == std::string::npos && migrated.find("width = 1920\n") != std::string::npos &&
+              migrated.find("height = 1080\n") != std::string::npos &&
+              migrated.find("window = fullscreen\n") != std::string::npos,
+          "saving release 0.19.0 settings migrates to shared keys");
+    const std::string duplicated_size =
+        format_settings(parse_settings("resolution = 1600x900\nresolution = 1920x1080\n"),
+                        "resolution = 1600x900\nresolution = 1920x1080\n");
+    check(duplicated_size.find("resolution =") == std::string::npos &&
+              duplicated_size.find("width = 1920\n") != std::string::npos,
+          "duplicate old size keys migrate using the last value");
     const UiSettings junk = parse_settings(
         "# x\nresolution = 12x9\nwindow = fliegend\nvsync = 2\nui_scale = auto\n"
         "music_volume = 101\nunbekannt = 1\nresolution=800x600\n");
     check(junk.width == 800 && junk.height == 600 && junk.mode == WindowMode::Windowed && junk.vsync &&
               junk.ui_scale == 0 && junk.music_volume == 51,
           "kaputte Werte und unbekannte Schlüssel werden übergangen");
-    const std::string path = path_join(exe_directory(), "test_ui_settings.ini");
+    const std::string path = path_join(re::executable_dir(), "test_ui_settings.ini");
     check(save_settings(path, s), "Einstellungsdatei geschrieben");
     UiSettings loaded;
     check(load_settings(path, &loaded) && loaded == s, "Einstellungsdatei gelesen");
+    // A save changes values only: comments, the unknown key, the [section] line and the order stay. Of two equal keys
+    // the last one counts and gets the new value.
+    re::write_file(path, "# mine\nvsync = 1\nfuture_key = 7\n[video]\nmusic_volume = 90\nvsync = 0   # twice\n");
+    UiSettings hand;
+    check(load_settings(path, &hand) && !hand.vsync && hand.music_volume == 90, "file written by hand");
+    hand.vsync = true;
+    hand.music_volume = 20;
+    std::string text;
+    check(save_settings(path, hand) && re::read_file(path, &text), "saved over the file written by hand");
+    check(text.rfind("# mine\nvsync = 1\nfuture_key = 7\n[video]\nmusic_volume = 20\nvsync = 1   # twice\n", 0) == 0,
+          "what the engine does not know stays: " + text.substr(0, 120));
+    UiSettings again;
+    check(load_settings(path, &again) && again == hand, "and the new values are read");
     std::remove(path.c_str());
     UiSettings untouched;
     check(!load_settings(path, &untouched) && untouched == UiSettings(), "fehlende Datei: Vorgaben bleiben");

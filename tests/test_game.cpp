@@ -4,6 +4,7 @@
 // Direct3D 9 gegen Software. Zahlen und Herkunft in docs/module-game.md.
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -188,6 +189,30 @@ SACRED_TEST(game_coords) {
     check(pl.due(499).empty() && pl.due(500).size() == 1 && pl.due(2000).size() == 2 && !pl.done() &&
               pl.due(5000).size() == 1 && pl.done(),
           "Testskript: Schritte werden einmal und rechtzeitig fällig");
+}
+
+// The cell of a position rounds down, also left of and above cell 0 (0x6224E0).
+SACRED_TEST(game_unit_to_cell) {
+    const double cell = game::kCellUnits;
+    const struct {
+        double units;
+        int want;
+        const char* what;
+    } cases[] = {{0.0, 0, "origin"},
+                 {cell - 1e-9, 0, "just below the edge of cell 1"},
+                 {cell, 1, "on the edge of cell 1"},
+                 {game::cell_center_units(3236), 3236, "centre of a cell of the start area"},
+                 {-1e-9, -1, "just left of the origin"},
+                 {-cell, -1, "on the edge of cell -1"},
+                 {-cell - 1e-9, -2, "just past the edge of cell -1"},
+                 // int(cells) is defined down to INT_MIN - 1 exclusive, one cell less would overflow. Further out
+                 // the conversion itself is undefined (UBSan float-cast-overflow), so no case goes there.
+                 {(double(INT_MIN) - 0.5) * cell, INT_MIN, "half a cell past the lowest int"}};
+    for (const auto& c : cases) {
+        const int got = game::unit_to_cell(c.units);
+        check(got == c.want,
+              std::string("unit_to_cell, ") + c.what + ": " + std::to_string(got) + ", want " + std::to_string(c.want));
+    }
 }
 
 SACRED_TEST_DATA(game_start) {

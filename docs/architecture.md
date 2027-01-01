@@ -1,6 +1,8 @@
 # Architecture
 
-A C++17 engine for Sacred Gold (patch 2.28) that reads the original game data. Win32 only, built with the `v141_xp` toolset so it runs on Windows XP. No code from the original executable, no hooks, none of its DLLs. Notes per subsystem are in `docs/module-*.md` (German), with what is verified on the data and what is still a guess. Index of all docs: [README.md](README.md).
+An unofficial fan-made engine in C++17 for Sacred Gold (patch 2.28) that reads the original game data. It runs on Windows XP to 11 (built with the `v141_xp` toolset) and on macOS and Linux (clang, SDL2 through [anvil](https://github.com/maluramichael/anvil); see [macos.md](macos.md) and [building.md](building.md)). No code from the original executable, no hooks, none of its DLLs. Notes per subsystem are in `docs/module-*.md` (German), with what is verified on the data and what is still a guess. Index of all docs: [README.md](README.md).
+
+All notes, one line per file: [docs index](README.md) (mostly German).
 
 ## Build targets
 
@@ -20,9 +22,10 @@ Sources are collected by glob, so a new file needs no project change. Warnings a
 An arrow means "includes". Lower layers never include upper ones.
 
 ```
-app          game_shell, save_play, net_play, interact_view, combat_view, autopilot_host, display, previews
+app          game_shell, world_control, menu_play, script_driver, save_play, net_play, interact_view, combat_view,
+             autopilot_host, display, previews
   |
-presentation hud, scene, ui, flow
+presentation hud, scene, ui, flow, coop
   |
 play         interact, game, rules
   |
@@ -35,14 +38,13 @@ base         core, platform, gfx, audio, video, net, events
 
 | Module | Contents |
 |---|---|
-| `core` | bytes, files, log, images, inflate, background mode |
+| `core` | files, images, background mode (bytes, log, zlib and CRC-32 come from anvil) |
 | `platform` | the window, keys, mouse (the only place with a window procedure) |
-| `gfx` | renderer interface, Direct3D 9, Metal (macOS) and software back ends, viewport and UI scaling |
-| `audio` | DirectSound mixer, streams, sound bank |
+| `gfx` | renderer interface, Direct3D 9 (Windows), Metal (macOS), OpenGL 3.3 (Linux) and software back ends, viewport and UI scaling |
+| `audio` | DirectSound device, mixer, WAV, MP3, streams |
 | `video` | movies through DirectShow (macOS and Linux: FFmpeg libraries), movie table of the original |
 | `net` | own UDP protocol, session list client (no dependency on the rest) |
 | `events` | event bus (`events/events.h`, header only, standard library only): typed events that `game`, `interact` and the script host emit and that achievements listen to (`docs/module-events.md`) |
-| `coop` | shared creatures, combat, loot and party experience between host and joining players, on top of `game`, `interact` and `net` |
 
 ### Data
 
@@ -50,7 +52,7 @@ base         core, platform, gfx, audio, video, net, events
 |---|---|
 | `assets` | PAK container, textures, texture numbering across archives, virtual file system with mod overlays, PE resources |
 | `mods` | mod folders, load order, conflicts |
-| `gamedata` | string table, items, creatures, weapons, motions, balance, hero templates, reader for the original's saves |
+| `gamedata` | string table, items, creatures, weapons, motions, balance, hero templates, reader for the original's saves, sound archive, sound profiles, sound bank, sound and music names |
 | `world` | sectors, cells, floor, statics, minimap data |
 | `model` | Granny 1.2b reader, animation, skinning, software rasterizer, equipment rules (slots, sockets, class defaults) and attachment |
 | `script` | NetScript bytecode: reader, disassembler, assembler, interpreter |
@@ -70,7 +72,8 @@ base         core, platform, gfx, audio, video, net, events
 | `ui` | fonts, widgets built from the original's interface images, all menu screens (main menu, hero choice, options, saves window, in-game menu, loading), settings file |
 | `scene` | world drawing: terrain, sprites, models of creatures, the hero's equipment, texture pages, streaming |
 | `hud` | the bar, portrait, inventory, statistics, tooltips, mouse cursor |
-| `flow` | session states (logos, menu, loading, movie, game, in-game menu), the sound of the session (`soundtrack`), test scripts, the autopilot (`autopilot`, `docs/durchspielen.md`), save files on disk |
+| `flow` | session states (logos, menu, loading, movie, game, in-game menu), the sound of the session (`soundtrack`), test scripts, the autopilot (`autopilot`, `docs/durchspielen.md`), save files on disk, step names and bar fill of the loading screens (`loading_steps`) |
+| `coop` | shared creatures, combat, loot and party experience between host and joining players, on top of `game`, `interact` and `net` |
 
 ## Data flow of a frame
 
@@ -93,7 +96,7 @@ One time source, one place for jumps (re-playbook handbook, section 28).
 - In game the music follows the sector of the hero (`Soundtrack::update` with the logic `dt`): ambient loop and area music take turns with a 7 s crossfade, as the original does (`docs/module-audio.md`). The original does not save it, so neither do we; the `MUSI` section still records the last `PlayMusic`.
 - Fast forward (`-turbo`) is silent while the game runs; the music state keeps advancing, and afterwards the track of that state plays.
 - The showcase (`-showcase`) uses the same fixed step. Its speed (`flow::ShowcaseTempo`) only decides how long to wait after a frame and which frames to draw; above 1x it opens no sound.
-- Movies are DirectShow graphs with their own clock for picture and sound; skipping closes the graph.
+- Movies run on their own clock for picture and sound: DirectShow graphs on Windows, the FFmpeg libraries on macOS and Linux (`engine/video/movie_player_libav.cpp`). Skipping closes the player.
 
 `tests/test_timeline.cpp` covers the area music (turns, crossfade, sector change, script control), skip, load, scene change, 50 and 60 Hz and fast forward with a sound double that reports positions and volumes.
 
@@ -107,9 +110,10 @@ The engine's own additions (any resolution, extra options page, class values in 
 - Drawing of a window goes into `ui` (menus) or `hud` (in game), not into `app`.
 - `app` only connects modules. A feature that needs its own state there gets its own class (`save_play`, `net_play`).
 - Shared code moves down a layer instead of being copied.
+- A path is UTF-8 everywhere in the engine, the launcher and the arguments (`process_argv`). The file functions are those of anvil (`re/file.h`), with short names for reading, writing and joining in `core/file.h`. Never use `std::fopen` or an `A` function of Windows: a `std::FILE*` comes from `open_file`, a call that needs the path itself takes `widen(path)` and the `W` function (both `core/open_file.h`). Outside Windows a path of the game data goes through `re::native_path` before an `re::` function that reads it, because anvil's plain functions keep the case as written.
 
 ## Known weak spots
 
-- `app/game_shell.cpp` still mixes menu events, session loading, rendering of a game frame and the test script driver. The next candidates to move out are the script driver and the game frame.
+- `app/game_shell.cpp` is smaller: the input frame (`input_frame.cpp`), the performance display (`PerformancePlay`), weather and particles (`WorldEffects`), the internal menu (`MenuPlay`), the test script driver (`ScriptDriver`) and clicks into the world (`WorldControl`) have their own places (cards SAC-7740 to SAC-7745). Still mixed there: the HUD windows, and loading and leaving a session.
 - `ui/frontend.cpp` holds several screens in one file; saves and multiplayer already have their own files, the hero choice and options should follow.
 - Two model drawing paths exist: `model::ModelInstance` (hero choice, previews, software rasterizer) and `scene::SceneModel` (world). They share skinning and the equipment rules, not the drawing itself.

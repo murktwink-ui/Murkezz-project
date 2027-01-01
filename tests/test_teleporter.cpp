@@ -1,4 +1,4 @@
-// Teleporter tab of the internal menu (docs/module-ui.md "Internes Menü"): the list built from the game data, a jump
+// Teleporter rows of the internal menu (docs/module-ui.md "Internes Menü"): the list built from the game data, a jump
 // into every place of it, and the whole way through the real program with key messages to its window.
 #ifdef _WIN32
 #include <windows.h>
@@ -149,18 +149,20 @@ BOOL CALLBACK find_window(HWND w, LPARAM p) {
 
 // From the main menu and from a level, with key messages only. The log tells what happened.
 SACRED_TEST_DATA(app_internal_menu_teleports) {
-    const std::string exe = exe_directory() + "\\sacred.exe";
+    const std::string exe = re::executable_dir() + "\\sacred.exe";
     if (!file_exists(exe)) {
-        check(false, "sacred.exe is missing next to the test (tools/build.ps1)");
+        check(false, "sacred.exe is missing next to the test (tools/build.py)");
         return;
     }
     Game g;
-    g.log = exe_directory() + "\\sacred.log";
-    const std::string ini = exe_directory() + "\\teleport-test.ini";
+    g.log = re::executable_dir() + "\\sacred.log";
+    const std::string ini = re::executable_dir() + "\\teleport-test.ini";
     std::remove(g.log.c_str());
-    std::remove(ini.c_str());
-    std::string cmd =
-        "\"" + exe + "\" -data \"" + game_dir + "\" -ini \"" + ini + "\" -cheat-menu -no-intro -menulang en";
+    if (!re::write_file(ini, std::string("cheats = 1\n"))) {
+        check(false, "write the teleporter test settings");
+        return;
+    }
+    std::string cmd = "\"" + exe + "\" -data \"" + game_dir + "\" -ini \"" + ini + "\" -no-intro -menulang en";
     SetEnvironmentVariableA("SACRED_MENU_TEST", "1");
     SetEnvironmentVariableA("SACRED_BACKGROUND", "1");
     STARTUPINFOA si = {};
@@ -179,10 +181,11 @@ SACRED_TEST_DATA(app_internal_menu_teleports) {
         return;
     }
     Sleep(1000);
-    // F10, two tabs back (Teleporter is the second to last), four rows down (Jump), Enter: a new game at the first
+    // F10, two tabs back (Cheats is the second to last), four rows down (Jump), Enter: a new game at the first
     // waystone.
     g.key(VK_F10);
     check(g.wait_for("Teleporter: "), "F10 opens the menu in the main menu and reads the places");
+    Sleep(1000);  // the first frame of the menu takes long: a key released within it would be lost
     for (int i = 0; i < 2; ++i) g.key(VK_PRIOR);
     for (int i = 0; i < 4; ++i) g.key(VK_DOWN);
     g.key(VK_RETURN);
@@ -191,6 +194,7 @@ SACRED_TEST_DATA(app_internal_menu_teleports) {
     Sleep(2000);
     // In the level: F10 again (same tab and row), up to Where, one to the right (areas of the world), down to Jump.
     g.key(VK_F10, 8);
+    Sleep(1000);
     for (int i = 0; i < 4; ++i) g.key(VK_UP);
     g.key(VK_RIGHT);
     for (int i = 0; i < 4; ++i) g.key(VK_DOWN);

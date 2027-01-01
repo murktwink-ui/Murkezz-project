@@ -9,7 +9,7 @@
 //
 // Aufbau eines Mod-Ordners (Groß-/Kleinschreibung egal):
 //   mod.ini                     Name, Version, Autor, Beschreibung, Mindestversion der Engine, script/api (Lua)
-//   <script>                    Lua-Einstieg laut mod.ini (script = main.lua, api = 1), siehe mods/mod_scripts.h
+//   <script>                    Lua-Einstieg laut mod.ini (script = main.lua, api = 1), siehe game/mod_scripts.h
 //   textures/<NAME>.png|.tga    ersetzt alle Einträge "<NAME>.<endung>" in texture.pak/texture03.pak
 //   models/<NAME>.grn           ersetzt den Eintrag "<NAME>.GRN" in models.pak/models03.pak
 //   sounds/<nummer>.wav|.mp3    ersetzt den Eintrag dieser Nummer in sound.pak
@@ -154,6 +154,17 @@ public:
 
 private:
     void scan_mod(int index);
+    // One file of a mod below textures/, models/, sounds/, text/ or tables/: the mod's index, the file's path as in the
+    // mod (shown), lower case below the top folder (rest), the full path and the extension.
+    struct ModEntry {
+        int index = 0;
+        std::string shown, rest, full, ext;
+    };
+    void scan_texture(const ModEntry& e);
+    void scan_model(const ModEntry& e);
+    void scan_sound(const ModEntry& e);
+    void scan_text(const ModEntry& e);
+    void scan_table(const ModEntry& e);
     void add_conflict(const std::string& what, int winner, int loser);
 
     std::string game_dir_;

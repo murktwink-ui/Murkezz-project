@@ -36,7 +36,7 @@ Kopf 0x100, belegt: `6050, 100, 100, -18432, 112152` (world_sectors_all, Werte w
 
 ### sectors.wldx (WLD v5)
 
-Je Sektor ein zlib-Block (Kopf `78 9C`, eigenes Inflate aus `core/inflate`). Entpackt, belegt in world_sectors_all:
+Je Sektor ein zlib-Block (Kopf `78 9C`, Inflate aus anvil, `re/inflate.h`). Entpackt, belegt in world_sectors_all:
 
 - `0x00 char[32]` Name `"Sector x,y"`, Rest 0xCD. 275 Sektoren tragen einen fremden oder keinen Namen (wie docs/02 §5.2), die Lage kommt deshalb aus keyx.
 - `0x20` 4.096 Zellen zu 32 Byte, Zeile für Zeile, Zellindex `r * 64 + c`, `c` entlang x. Belegt über die Lagen der Statics (Zelle 3210,2496 ↔ Static 758295 bei 34197,136958, Rechnung `48 (cx - cy)`, `24 (cx + cy)`) und über die Ketten (alle Datensätze erreicht). 24.780.800 Zellen.
@@ -157,7 +157,7 @@ Wessen Punkt zählt (OpenSacred, dort am Code `0x631485` bis `0x6315EA`; hier ni
 
 Eigene Festlegungen und Lücken: der Punkt liegt 60,8 Pixel über den Füßen, das ist die Rahmenmitte für die Größe 20 x 170 (`0x44CF20`, OpenSacred `docs/re/cursor.md`); die Typen mit eigener Größe (`0x428850`) nehmen denselben Wert. Pferde und der Fall "Feind mit Fernwaffe, der noch nicht kämpft" fehlen. Der Weg der Flüssigkeitszellen (`0x62E410`) bleibt außen vor.
 
-Test `sacred_test <spiel> game_tree`: Alphawerte wie am laufenden Original abgelesen, Held hinter Fichten bei 3470,2790 ohne Durchsicht zu 19 %, mit ihr zu 99 % sichtbar, Direct3D 9 gegen Software dabei gleich (68 von 160.000 Pixeln um mehr als 8 verschieden). Zum Ansehen: `pwsh -File tools/try.ps1 baeume`.
+Test `sacred_test <spiel> game_tree`: Alphawerte wie am laufenden Original abgelesen, Held hinter Fichten bei 3470,2790 ohne Durchsicht zu 19 %, mit ihr zu 99 % sichtbar, Direct3D 9 gegen Software dabei gleich (68 von 160.000 Pixeln um mehr als 8 verschieden). Zum Ansehen: `uv run --no-project python -I tools/try.py baeume`.
 
 ## Innenräume und Stockwerke (08.12.2026, Karte 3714)
 
@@ -195,7 +195,7 @@ Bilder unter dem Bilderordner, aufgenommen mit `-shot <datei.bmp> -shot-at 3`, m
 - Miniaturen mit Bildfolge zeigen Bild 0; Takt und Bildzahl (`+0x31`, `+0x32`) sind nicht umgesetzt.
 - Bildkachel 0 einer Bodenauflage wird gezeichnet wie jede andere Kachel (3.369 Auflagen, gehäuft in den Sektoren 34..35, 83..84, einer Mine). Ob das Original 0 als "keine" behandelt, ist offen; ohne sie fehlen dort helle Streifen neben den Gleisen.
 - Statics, deren Typ einen leeren Platz nennt (2.361), und Sprites ohne Stücke (70) zeichnen nichts.
-- Linearer Filter des Originals bei Zoom > 1,2 und für Schatten ist nicht nachgebaut, überall Punktfilter.
+- Linearer Filter des Originals bei Zoom > 1,2 und für Schatten ist nicht umgesetzt, überall Punktfilter.
 
 ## Offene Punkte
 

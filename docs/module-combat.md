@@ -29,16 +29,16 @@ Takte (übernommen, `docs/re/ai.md` "The world's tick", "Dormant and awake"): En
 ### Der Held greift an
 
 - Linksklick (übernommen, `fight.md` "The hero's attack", `0x6172C0`): auf eine lebende feindliche Kreatur ohne Dialog greift der Held an. Ein Klick gibt einen Schlag, gehalten schlägt er weiter; ein Klick während eines Schlags wartet ihn ab. Ein Klick auf den Boden gibt den Angriff auf und läuft.
-- Angreifbar sind nur feindliche Kreaturen (nach der Seite, siehe "Seiten") mit Creature.pak-Satz (übernommen, `fight.md` "Sides", "The hero's attack"): die Tiere der Seite 6, darunter die Hasen des Starts, sind Freunde der Helden, und ein Schlag auf einen Freund bleibt ohne Wirkung (`0x531E62`). Ausnahme sind vier Unikate mit Bonus 864, die den Träger zum Feind der Tiere machen (nicht nachgebaut). Belegt (`combat_hero_kills`): der Hase ist nicht angreifbar.
-- Herankommen: der Held läuft auf dem Weg der Wegsuche bis in das Band R + 45 (übernommen, "The hero's attack"), neu berechnet alle 0,3 s, solange das Ziel sich bewegt.
+- Angreifbar sind nur feindliche Kreaturen (nach der Seite, siehe "Seiten") mit Creature.pak-Satz (übernommen, `fight.md` "Sides", "The hero's attack"): die Tiere der Seite 6, darunter die Hasen des Starts, sind Freunde der Helden, und ein Schlag auf einen Freund bleibt ohne Wirkung (`0x531E62`). Ausnahme sind vier Unikate mit Bonus 864, die den Träger zum Feind der Tiere machen (nicht umgesetzt). Belegt (`combat_hero_kills`): der Hase ist nicht angreifbar.
+- Coming on: the hero runs along the way of the path search into the band R + 45 (taken over, "The hero's attack"). A new way is ordered every 0.3 s only while the target moves (the 0.3 s are our own value). In the original the melee state orders none at all: each tick it writes the target's place into the walk (read in the exe, `0x4E4726` to `0x4E4791`), and the walk searches again when that place has changed (taken over, `movement.md` "Searching again", `0x4F5EF3`) or by its own rules. Until 30.12.2026 the engine ordered the way again every 0.3 s for a target that stood still, too. Beside a corner each new search could turn him round: from 60 places around 4499,567 and 4500,568 he reached a foe at 4506,575 only 18 times within 15 s, now 60 times. The walk to a combat art (`HeroArts::walk_to_action`) had the same fault (26 of 60, now 60). Test `combat_hero_gets_round_a_corner` (SAC-7761).
 - Reichweite R (übernommen, `fight.md`, `0x4DBC60`): ganzzahliges Mittel der Größen beider Typen, 130 ohne eigene Größe, Seraphim 100, Gladiator 120, Dunkelelfe 80 (110 mit Waffe), große Kreaturen bis 480; die Liste der Quelle steht als Daten in `Combat::type_size` (belegt `combat_reach_sizes`: Seraphim gegen Wolf R = 115).
 - Schlag: Bewegung des Angriffsplatzes 79 + 5c der Waffenklasse c (Waffenart der Waffe in der rechten, sonst linken Hand, Weapon.pak `+0x1E`, 14 zählt als 12; fehlt der Platz: 89, 84, 79; übernommen `motions.md`, `0x5467A0`, `0x4118B0`). Tempo der Bewegung Angriffstempo / 100 · Kette 1,0 · GameSpeed · Eigenfaktor (`rules::attack_clip_rate`, `0x584FE0`, `0x4E5229`).
 - Angriffsvariante (selbst gelesen, `0x546AF9`..`0x546BC1`): belegt das Modell ab 79 + 5c mehr als einen Platz am Stück (höchstens fünf), würfelt jeder Schlag des Helden, auch in der Kette (`0x4E500A`, `0x4E7D15`), `rand() / 32767 <= 0,2` und nur dann eine der anderen Varianten, `_ftol(rand() / 32767 * (n - 1) + 1)`. Der Wurf kommt vor der Auflösung des Schlags; Kreaturen würfeln nicht (`0x546BCE`). Jede Variante hat ihren Trefferzeitpunkt. Aufrufer von `0x5467A0` mit Aktion 4 im Angriff (selbst gelesen): `0x4E500A` (Beginn), `0x4E698D`, `0x4E6DEC`, `0x4E76DF`, `0x4E7D15`, `0x4E837E`, `0x4E854C` (Folgeschläge), `0x4E6093`, `0x4E6244` (Unterzustand 3) und `0x4E6396`..`0x4E63DF` (Unterzustand 1, nur wenn die Figur noch die Standbewegung zeigt). Dass je Schlag genau einer davon läuft, ist vermutet (nicht am laufenden Original gezählt). Belegt (`combat_motions`, `combat_variants_and_ticks`): die Seraphim hat mit dem Bastardschwert die Plätze 84 und 85 (Treffer bei 0,392 und 0,417).
 - Trefferzeitpunkt (übernommen, `fight.md` "Melee", `0x4EA1F0`): Anteil der Bewegung aus MotionDesc `+0xA0`, 0 heißt 0,5; ein zweiter Treffer bei `+0xA4`, wenn gesetzt, nur für die Klasse der Helden. Die Probe der Reichweite (selbst gelesen, `0x4E6706`..`0x4E6720`, `0x4EA334`): der Angreifer mit Kennung bis 16 (Spieler) trifft bis 1,5 R, jede Kreatur bis 3 R (Grundlage R ist in der Quelle Hypothese). Belegt (`combat_hit_reach`): bei 2 R trifft nur die Kreatur.
-- Kette: ein gehaltener Angriff beginnt den nächsten Schlag 0,2 / (Tempo / 100) s vor dem Ende des laufenden (übernommen). Belegt (`combat_variants_and_ticks`): die Seraphim mit Tempo 154 schlägt alle 0,90 s (im Original gesehen 0,78 bis 0,92 s).
+- Chain: while the attack is held the next strike starts 0.2 / (speed / 100) s before the end of the running one, the time both motions blend (`0x593320`). It does not wait for the tick: the strike is queued (`+0x214`, blend time `+0x221`) and starts in the first frame in which the running motion has no more left than that (`0x594763`). Measured frame by frame in the original (SAC-3416): the Seraphim with speed 154 starts a strike every 52 frames of 1/60 s, 0.867 s. Proven (`combat_variants_and_ticks`).
 - Belegt (`combat_hero_kills`): der Wolf (Stufe 1, 37 Leben) stirbt nach so vielen Schlägen, wie `rules::resolve_strike` mit dem gleichen Zufall und den gleichen Kampfwerten ergibt (hier 2).
 
-Takt (übernommen, `ai.md` "The world's tick", dort an der laufenden Exe gemessen; `0x5375C0`): Beginn, Treffer, Ende und Kette eines Schlags fallen auf den Takt der Welt, für Held und Kreaturen; der Treffer im ersten Takt nach seinem Anteil. Die Engine nimmt feste Takte von 0,1 s, das Original 0,1 bis 0,117 s (je nach Bildrate). Belegt (`combat_variants_and_ticks`): die Seraphim schlägt gehalten alle 0,90 s (im Original gesehen 867 ms). Nicht gebaut: nach einem Klick vergehen im Original zwei Takte bis zum Schlag.
+Takt (übernommen, `ai.md` "The world's tick", dort an der laufenden Exe gemessen; `0x5375C0`): Beginn, Treffer und Ende eines Schlags fallen auf den Takt der Welt, für Held und Kreaturen, der Treffer im ersten Takt nach seinem Anteil; nur ein Folgeschlag des Helden beginnt im Bild (oben, "Chain"). Die Engine nimmt feste Takte von 0,1 s, das Original 0,1 bis 0,117 s (je nach Bildrate). Belegt (`combat_variants_and_ticks`): die Seraphim schlägt gehalten alle 0,867 s, die Treffer liegen deshalb 0,8 oder 0,9 s auseinander, wie im Original. Nicht gebaut: nach einem Klick vergehen im Original zwei Takte bis zum Schlag.
 
 ### Fernkampf des Helden
 
@@ -60,7 +60,7 @@ Takt (übernommen, `ai.md` "The world's tick", dort an der laufenden Exe gemesse
 - Kette (übernommen, `fight.md` "The strike's end and its chain"): steht der Held näher als R + 30 und sieht ihn die Kreatur, schlägt sie sofort wieder; ein Schlag ohne Kette braucht danach zwei Takte der KI, bevor der nächste beginnt (übernommen, im Original 89 bis 93 statt 77 bis 82 Bilder zwischen den Anfängen; `combat_unchained_pause`). Typen mit Marke `+0x25F` (Liste der Quelle als Daten in `Combat::chain_marked`, darunter Goblinkrieger 76 und Wolf 512) nur bei `rand() & 3 == 0`, alle anderen immer, darunter die Diebe 313 und 314 des Starts. Belegt (`combat_thief_chains`): sechs Schläge des Diebs, fünf davon gekettet.
 - Flucht (übernommen, `fight.md`, `ai.md`): bei höchstens einem Drittel des Lebens, Held näher als 199, kein Boss, nicht Klasse 1 oder 5, einmal je Kampf, in einem von acht Takten, solange der Held nicht zuschlägt: 700 Einheiten weg im Lauf. Belegt (`combat_champion_and_flight`): der Goblin flieht, das Skelett 32 nicht.
 - Kreatur gegen Kreatur: nur auf Befehl eines Skripts (`Attack` 92) und als Gegenwehr, siehe `module-script.md` "SetHP, Attack und SetGroupState". Tiere und Gefolge suchen sich keine Gegner.
-- Aufgeben: Held weiter als 2.000 oder Kreatur weiter als 5.000 von zu Hause (übernommen, Leine `0x4E4023`; die Bedingungen bei 2.500 und voller Gesundheit sind nicht nachgebaut), dann geht sie nach Hause und wird wieder Teil der KI.
+- Aufgeben: Held weiter als 2.000 oder Kreatur weiter als 5.000 von zu Hause (übernommen, Leine `0x4E4023`; die Bedingungen bei 2.500 und voller Gesundheit sind nicht umgesetzt), dann geht sie nach Hause und wird wieder Teil der KI.
 - Stufe einer Kreatur (übernommen, `spawning.md`): beim ersten Kampfkontakt nach den Spawnwerten ihres Sektors, aus `CreateNPC` mit `rules::spawn_level`, aus `FillSector` mit `rules::fill_level` schon beim Füllen, einmal für den ganzen Lauf (`0x47D1AF`, Karte 3615; Spielstandabschnitt `CLVL`); ohne Spawnwerte 1 (vermutet). Champions macht nur `FillSector` (`0x47E6B7`), ihre Stufe ist die des Gegners + 2 im Band des Sektors (`rules::champion_level`, `0x550E50`). Kampfblock `rules::compute_creature_block`. Belegt (`combat_champion_and_flight`, `rules_first_levels`).
 
 ### Waffen der Kreaturen
@@ -71,7 +71,23 @@ Takt (übernommen, `ai.md` "The world's tick", dort an der laufenden Exe gemesse
 - Kampfblock (selbst gelesen, `0x5796C7`..`0x5796F7`, `0x57B8F6`): bewaffnet ist, wessen Waffenklasse nicht 0 ist oder wer etwas rechts hält; dann zählen die Schadensboni aus `Creature.pak` und der waffenlose Schaden nicht, die Widerstandsboni weiter. Dazu Schaden, Widerstand, A, D und Boni der Gegenstände (wie beim Helden), mit Fernwaffe die Geschicklichkeit im physischen Faktor, die Fertigkeit zur Waffe (`rules::weapon_skill_for`, übernommen `0x578ED0`) und das Tempo gesenkt, wenn die Waffe mehr Stufe verlangt (übernommen, `0x57C6BB`).
 - Gezeichnet in der Hand wie beim Helden (`ActorScene::weapons_of`), Töne mit dem Profil der Waffe, Reichweite mit der Größe "bewaffnet" (Dunkelelfen).
 - Belegt (`combat_thief_weapons`): die Diebe aus `Sector50040Init` halten verschiedenes, 314 den Dolch 1712 (`DAGGER.GRN`, Klasse 5, rechts), 313 den **kurzen Bogen** 1732 (`BOW_SHORT.GRN`, Klasse 7, links). Dolch auf Stufe 1: physisch 28,9 bis 32,5 statt 10,2 bis 18,1 waffenlos, A 30,5 statt 22,5. Im Bild gesehen: Dolch in der Hand, der Bogen beim Schuss.
-- Offen: der Bogenschütze schießt nicht, er kommt heran und trifft aus der Nähe (Fernkampf fehlt); im Stehen und Gehen spielen bewaffnete Kreaturen noch die Haltung ohne Waffe (Plätze 1 + c, 27 + c, 40 + c), dadurch liegt der Bogen schief in der Hand; getragene Rüstung zählt im Kampfblock, wird aber nicht gezeichnet.
+- Offen: im Stehen und Gehen spielen bewaffnete Kreaturen noch die Haltung ohne Waffe (Plätze 1 + c, 27 + c, 40 + c), dadurch liegt der Bogen schief in der Hand; getragene Rüstung zählt im Kampfblock, wird aber nicht gezeichnet.
+
+### Creatures that shoot
+
+A creature with a weapon of class 7 (bow), 12 or 14 (crossbow, musket) or 13 (pistol) in either hand (`0x54A2A0`) fights in the AI's state 8 (`0x4DBFC0`) instead of the melee state 4 (`0x4E0300`, which hands over at `0x4E03B8`). Read in the exe for SAC-6717. Engine: `engine/game/creature_archer.cpp`, the arrow is `kBowShot` of `creature_arts.cpp`, the same as the dryads'. d is the distance to the target, R the reach (`0x4DBC60`).
+
+- A fight, and each shot after the first, begins with the look for the target (`0x542B20`), which asks for a free line (`0x4FCC80`). Then with 250 <= d <= 650 the creature shoots at once.
+- d < 300: it steps back to the point as far away again (its own place mirrored, 2 own - target), by a coin running, else walking backwards; class 5 always walks. After ten such steps it shoots from where it stands, then without asking for the sight.
+- d > 800: it walks to the target and stops at 450. d > 2,000: it gives up.
+- From 300 on without a free line it walks along the circle about the target, turned by `rand() % 61 - 30` degrees (`0x4DC8B6`), until it sees the target.
+- Otherwise it shoots (`0x4DC9A3`): the attack motion of the weapon at its attack speed, the arrow leaves at the hit point (`Projectile_FireShot`, `0x4DCB80`). Shots do not chain: the look and the start take two ticks of the AI (`0x53AB6F`), like after an unchained strike.
+- Blade (`0x4D4B70`): with d <= 1.5 R and a target that fights this very creature, by a coin the bow goes and a blade comes: type 1753 in one of four, else 1712 in one of three, else 1724 or 1719 by a coin. In three of four it notes to take a bow again (+0x2B8, bit 0x10); class 5 never does (but type 256), goblins (76) only in one of three before that roll. With the note and d > R + 100 it gets a new bow, 1732 or 1733 (`0x4D4A80`, called from the melee state).
+- Class 5 with d < 150 lets its bow fall to the ground in one decision of four and fights on by hand.
+- Confused it stands and does not shoot (`0x4DC293`).
+- Proven by test: `combat_creature_archer_shoots` (13 shots in 15 s from 429 away, two ticks between them, no step), `_wall`, `_distance`, `_blade`, `_undead`, `net_world_creature_arrow`.
+- Assumptions: the pace on the way to the target is that of the other creatures; without a free line at the start of a fight the creature goes round at once.
+- Differences: whoever steps back walking turns his back, the original walks backwards. A gun shoots a missile here, in the original it strikes at once. Against another creature an archer still fights by hand. Against another player's hero the host does not know whom he fights, so no blade is drawn. A confused archer still comes up. A mounted creature shoots from under 800 at any distance (`0x4DBFC0`), here it steps back.
 
 ### Waffen und Rüstung der Füllungen
 
@@ -109,7 +125,7 @@ Umsetzung `engine/game/combat_group.cpp`, Test `combat_fill_packs`. Nicht gebaut
 ### Erfahrung, Stufen, Beute
 
 - Erfahrung je Tötung `rules::kill_experience` (Stufe der Kreatur auf Bronze-Maßstab, Boss, Champion, Schwierigkeit), gutgeschrieben über `HeroCharacter::add_experience`; über einer Stufengrenze rechnet `HeroCharacter` Stufe, Punkte und Werte neu und füllt das Leben (übernommen `0x564D60`, `0x57E160`). Belegt (`combat_experience_loot`): Goblinkrieger Stufe 2 gibt 45 Erfahrung wie die Regel; knapp unter 300 bringt die nächste Tötung Stufe 2, Höchstleben 119 → 137, Leben voll, ein Attributpunkt, ein Fertigkeitspunkt.
-- Tötet Gefolge (Gerufene, Angeworbene, Erweckte) oder ein Bekehrter, bekommt der Held Erfahrung und Beute wie bei einem eigenen Schlag. Exe: die Todesbehandlung ersetzt einen Töter mit Flag `0x40000` in `+0x1F4` (Wirkung 14, gesetzt `0x5830B9`) durch den Helden (`0x533C0F`) und belohnt sonst Töter mit Kennung bis 16 oder aus der Gefolgeliste des Helden `+0x39C` (`0x533CD2..0x533D07`, Suche `0x4FC900`); `sdk_HIRE` trägt dort ein (`0x54CFF1` ruft `0x54B200`). Nicht nachgebaut: der Zuschlag auf diese Erfahrung aus dem Heldenwert `0x34B` (`0x5347B5..0x534833`). Test `combat_arts_vampiress`.
+- Tötet Gefolge (Gerufene, Angeworbene, Erweckte) oder ein Bekehrter, bekommt der Held Erfahrung und Beute wie bei einem eigenen Schlag. Exe: die Todesbehandlung ersetzt einen Töter mit Flag `0x40000` in `+0x1F4` (Wirkung 14, gesetzt `0x5830B9`) durch den Helden (`0x533C0F`) und belohnt sonst Töter mit Kennung bis 16 oder aus der Gefolgeliste des Helden `+0x39C` (`0x533CD2..0x533D07`, Suche `0x4FC900`); `sdk_HIRE` trägt dort ein (`0x54CFF1` ruft `0x54B200`). Nicht umgesetzt: der Zuschlag auf diese Erfahrung aus dem Heldenwert `0x34B` (`0x5347B5..0x534833`). Test `combat_arts_vampiress`.
 - Beute `rules::roll_drops` beim Tod (Spielertötung), **vor** der Erfahrung (übernommen, `items.md` "Who drops", `0x533BA8`): eine Tötung, die den Helden aufsteigen lässt, würfelt noch mit der alten Stufe. `Combat` legt jeden Gegenstand mit dem Ort der Leiche in `drops()`; `Interaction::update` holt sie mit `take_drops()` ab und legt sie mit `Interaction::drop_loot` als Bodengegenstände (Objekt der Population mit Modell des Typs und `interact::GroundItem`) ab, aufheben wie jeden Bodengegenstand. Belegt: nach sieben Tötungen drei Beutestücke, alle drei als Bodengegenstand bei ihrer Leiche, Beute-Ereignis vor Erfahrung.
 - Ort (übernommen, `items.md` "On the ground"): im Original landet die Beute durch einen Fehler etwa eine Einheit neben der Leiche; hier je Achse ±R(5, 25) um die Leiche, damit mehrere Teile einzeln anklickbar bleiben (vermutet). Flugbahn, Drall und der Goldmaßstab 0,33 fehlen.
 
@@ -139,6 +155,26 @@ Im Baum der Seraphim tun das sieben Datensätze: `OMO-1leave_rg1` (3230, 2769), 
 
 Umsetzung: `Combat::home()` beginnt auf der Startzelle, `GameScriptHost` schreibt ihn bei `SetNPCState "HERO" 4D`; er steht wie bisher im Spielstand (Abschnitt `COMB`). Offen: der Import eines Original-Spielstands liest den Heimatpunkt des Helden nicht.
 
+## Counted fights
+
+The first fight, counted in the running original on 30.12.2026 (SAC-3416): scenario `tools/oracle/scenarios/s9-kampf.txt`, three runs, 323 goblin warriors (type 76; 163 on level 1 with 52 health, 160 on level 2 with 61) killed before the chapel by a new Seraphim on level 1 with her bastard sword, on Bronze. Counted with `tools/oracle/fight_count.py`. The hits of both sides include those on goblins that were not killed. In brackets the 99 % confidence range of the mean (Wilson for shares, normal for the others), for damage also the smallest and largest hit. The engine kills 1000 goblins in `combat_first_fight_vs_original`; each value has to lie within the range.
+
+| | Level 1, original | Engine | Level 2, original | Engine |
+|---|---|---|---|---|
+| hero's share of hits | 70.8 % (65.5 % to 75.6 %) | 68.2 % | 63.6 % (59.0 % to 68.0 %) | 66.0 % |
+| hero's damage per hit | 25.98 (25.87 to 26.09), 24 to 28 | 26.02, 24 to 28 | 25.57 (25.46 to 25.67), 24 to 27 | 25.60, 24 to 27 |
+| goblin's share of hits | 32.2 % (27.1 % to 37.8 %) | 29.7 % | 32.8 % (28.3 % to 37.7 %) | 33.6 % |
+| goblin's damage per hit | 8.75 (8.42 to 9.08), 6 to 11 | 8.69, 6 to 11 | 8.83 (8.52 to 9.14), 6 to 12 | 9.05, 6 to 12 |
+| blows per kill | 3.30 (3.04 to 3.56) | 3.40 | 4.72 (4.41 to 5.03) | 4.55 |
+| seconds per kill (in the chain) | 1.99 (1.78 to 2.21) | 2.10 | 3.14 (2.88 to 3.41) | 3.10 |
+| seconds between two blows | 0.88 (0.87 to 0.89) | 0.88 | 0.88 (0.87 to 0.88) | 0.87 |
+| drops per kill | 0.29 (0.19 to 0.40) | 0.35 | 0.33 (0.23 to 0.43) | 0.34 |
+
+- Drops: 101 items from 323 kills (27 weapon, 23 armour, 23 special, 14 upgrade, 10 potion, 2 ring, 2 shield). "Upgrade" are the smith's parts (`cItemUpgrade`), "special" is mostly type 5132. The classes are those of the exe's type information.
+- Seconds per kill: only the time between two blows on the same goblin, one after the other. In the original four goblins stand around her, and she changes between them or walks after one. With that a kill takes 2.06 s (1.82 to 2.30) on level 1 and 3.45 s (3.12 to 3.78) on level 2, the engine's duel 2.10 and 3.10 s. The rest is no comparison of equal things, see `abweichungen.md` section 2.
+- The count changed two things in the engine: the next strike of a chain does not wait for the tick (above, "Chain"), and the damage of a player grows with the time he survives (`module-rules.md`, "Kampf", step 5). In the recordings she was in combat stance for 420 and 447 s in the end, so her damage grew by up to 2.4 %; the 1000 goblins of the test are spread over the same time.
+- Between two blows lie 0.8 or 0.9 s, seldom more: 52 frames, and the hit falls on the next tick of 0.1 s.
+
 ## Seiten: wer wessen Feind ist
 
 - Feindschaft folgt allein aus der Seite der Kreatur (`+0x1F0`), nicht aus dem Flagwort: `0x548F60` und `0x549000` fragen `0x423580`, das die Tabelle mit 16 x 16 Bytes bei `0x890A30` liest (0 Feind). Spalte 1, die Helden: Feinde sind die Seiten 2, 5 und 8 bis 15, Freunde 0, 1, 3, 4, 6 und 7 (Bytes aus der Exe gelesen). Bei uns `side_hostile` (`engine/game/actors.cpp`) und `Creature::hostile`. Flagbit 0 heißt nur "wach".
@@ -147,7 +183,7 @@ Umsetzung: `Combat::home()` beginnt auf der Startzelle, `GameScriptHost` schreib
 - `CreateNPC` (`0x482510`): `08` feindlich, `0E`, `2B`, `2E`, `30`, `32` und `42` friedlich, die letzte Marke zählt. Ohne Angabe sind die Modi `46` und `4C` friedlich (`0x483616`), `85` ist Seite 2 (`0x48344E`), sonst bleibt die Klasse.
 - `SetNPCState` (`0x461540`, Leser `0x48BB40`): `85` ist Seite 2 (`0x461776`), danach `08` (Seite 2 oder 14) und `0E` (Seite 3 oder 7); ohne beide bleibt die Seite.
 - Spielstände ohne den Abschnitt `SIDE` wurden mit Flagbit 0 als Feindmarke geschrieben und werden so gelesen.
-- Nicht nachgebaut: die Ausnahmen für befreundete Paare in `0x423580` (Typ 75 gegen alle außer 75, 99, 109; 189 und 334 gegen 245 und 188; Bonus 864; Reiter eines Pferds), `8D` (friedlich bis zum Ende der Auftauch-Animation, die wir nicht spielen) und die Seite 9 des stehenden großen Dämons (Typ 53, `0x546038`).
+- Nicht umgesetzt: die Ausnahmen für befreundete Paare in `0x423580` (Typ 75 gegen alle außer 75, 99, 109; 189 und 334 gegen 245 und 188; Bonus 864; Reiter eines Pferds), `8D` (friedlich bis zum Ende der Auftauch-Animation, die wir nicht spielen) und die Seite 9 des stehenden großen Dämons (Typ 53, `0x546038`).
 
 ## Bewegungen und Zeitpunkte
 
@@ -163,7 +199,7 @@ Ereignisse mit Tonprofil und Gruppe (`CombatEvent`), gespielt in `app/combat_vie
 |---|---|---|
 | Kreatur beginnt einen Schlag ohne Kette | Stimme, ATTACK (1) | übernommen, `0x4E52D1` |
 | Schlag in Reichweite | nach Waffenklasse 0/5 503, 1/2/8 500, 3 509, 4 505, 6 504, 9/10 506, WOOSH (5) | übernommen, `0x4EA6FD` |
-| Schuss des Helden | Waffe, SHOOT (3) | übernommen, `0x4DF047` |
+| Schuss des Helden oder einer Kreatur | Waffe, SHOOT (3) | übernommen, `0x4DF047` |
 | Treffer mit Schaden | Waffe (Items.pak `+0x24`, Fäuste 502), HIT (1) | übernommen, `0x425EC0` |
 | kein Schaden | Waffe, PARADE (2) | übernommen |
 | Getroffener | Stimme, NORMALHIT (2), unter 26 % Leben CRITICALHIT (3) | übernommen, `0x532161` |
@@ -180,7 +216,7 @@ Lebensringe am Boden (übernommen, `fight.md` "The health rings", `cCreature_ren
 
 ## Schnittstelle zum Linksklick
 
-Geteilt mit dem Paket interact, schmal gehalten: `app/game_shell.cpp` fragt zuerst `InteractView` (Kreaturen mit Dialog, Objekte, Bodengegenstände). Gibt die Interaktion den Klick nicht zurück, fragt `CombatView::pick` nach einer angreifbaren Kreatur unter dem Zeiger (gezeichnete Rahmen aus `ActorScene::hits`, vorderster Fußpunkt; sonst `Combat::enemy_at`) und ruft `Combat::attack`; sonst `Combat::cancel` und die Interaktion läuft zur Zelle. Solange der Held tot ist oder zuschlägt, läuft er nicht. Die gehaltene Taste meldet `Combat::set_held`.
+Geteilt mit dem Paket interact, schmal gehalten: `app/world_control.cpp` fragt zuerst `InteractView` (Kreaturen mit Dialog, Objekte, Bodengegenstände). Gibt die Interaktion den Klick nicht zurück, fragt `CombatView::pick` nach einer angreifbaren Kreatur unter dem Zeiger (gezeichnete Rahmen aus `ActorScene::hits`, vorderster Fußpunkt; sonst `Combat::enemy_at`) und ruft `Combat::attack`; sonst `Combat::cancel` und die Interaktion läuft zur Zelle. Solange der Held tot ist oder zuschlägt, läuft er nicht. Die gehaltene Taste meldet `Combat::set_held`.
 
 | Aufruf | Wer |
 |---|---|
@@ -207,7 +243,8 @@ Neu (nur für Tests und Bilder): `attack [R]` greift die nächste angreifbare Kr
 | `combat_hero_kills` | Werte über HeroCharacter, Wolf stirbt nach den Schlägen der Regeln, Schlagabstand, Leiche liegt und verschwindet, Ereignisse, Hase nicht angreifbar |
 | `combat_creature_attacks` | Wolf bemerkt, kommt heran, beißt, Band R + 15, Heldin tötet ihn, Hase bleibt bei der Tier-KI |
 | `combat_experience_loot` | Erfahrung nach der Regel, Stufenaufstieg, Beute als Bodengegenstände der Interaktion |
-| `combat_variants_and_ticks` | Angriffsvariante je Schlag aus demselben Zufall wie die Regeln, Beginn und Treffer auf dem Takt, Schlagabstand |
+| `combat_variants_and_ticks` | Angriffsvariante je Schlag aus demselben Zufall wie die Regeln, Treffer auf dem Takt, Folgeschläge nach 52 Bildern |
+| `combat_first_fight_vs_original` (`tests/test_oracle_combat.cpp`) | 1000 goblin warriors against the numbers counted in the original, "Counted fights" |
 | `combat_thief_weapons`, `combat_weapon_skill` | Waffen der Diebe: Hände, Schaden und A aus der Waffe, Angriffsplatz; Fertigkeit zur Waffe |
 | `combat_hero_death` | Tod, Goldverlust, Liegen, Gegner lässt ab, Rückkehr an die Startzelle |
 | `waypoint_resurrection` | ein Skript versetzt den Heimatpunkt, er bleibt im Spielstand, dort steht die Heldin wieder auf |
@@ -235,7 +272,7 @@ Unter `docs/images/`, aufgenommen mit dem Testskript im Hintergrundmodus über D
 ## Offene Punkte
 
 - Seelenfunken, Blutlache, Musik beim Tod; Champion- und Boss-Zeichen der Lebensringe, Alt für alle Ringe.
-- Abwehr (Platz 53 + c, Parade der NPCs in einem von vier Fällen), Fernkampf der Kreaturen, Dauerschleifen der Zauber (Feuerspirale, Fegefeuer, Verlorene Seelen), die Lücken unter "Kampfkünste im Spiel".
+- Abwehr (Platz 53 + c, Parade der NPCs in einem von vier Fällen), Dauerschleifen der Zauber (Feuerspirale, Fegefeuer, Verlorene Seelen), die Lücken unter "Kampfkünste im Spiel".
 - Gezeichnete Rüstung der Kreaturen, Haltung bewaffneter Kreaturen; Tabelle der Stimmen `0x68BBD0`; Wartezeiten der Stimmen.
 - Mitkämpfende NPCs, Kreaturen gegeneinander, Gefolge, Mehrspieler-Treffer.
 - Leine bei 2.500, Ausweichen um andere Kreaturen (Plätze rund um das Ziel), Türen im Weg.
@@ -251,7 +288,7 @@ Geänderte bestehende Dateien (nur ergänzt):
 - `engine/scene/actor_models.h/.cpp`: Kampfbewegungen und Zeitpunkte, `ActorModel::entry` und `fight`; `engine/scene/actor_scene.cpp`: Kampfpose.
 - `engine/interact/interaction.h/.cpp`: öffentliches `drop_loot`, `update` holt die Beute des Kampfs.
 - `engine/flow/script.h/.cpp`: Befehle `attack` und `spawn`.
-- `app/game_shell.cpp`: Klick auf Gegner nach der Interaktion, gehaltene Taste, Töne, Schadenszahlen, Bewegungsabfrage nach dem Laden, Skriptbefehle.
+- `app/world_control.cpp`: Klick auf Gegner nach der Interaktion, gehaltene Taste, Kampfkunst. `app/game_shell.cpp`: Töne, Schadenszahlen, Bewegungsabfrage nach dem Laden, Skriptbefehle.
 - `progress/features.txt`: "Creature AI and attacks", "Combat in the game", "Sounds in the game (steps, combat)".
 - `README.md`: Stand, Bilder.
 

@@ -16,8 +16,13 @@
 #include <deque>
 #include <vector>
 
+#include "core/file.h"
 #include "core/log.h"
+#include "core/open_file.h"
+#include "re/com_ptr.h"
+#include "re/lock.h"
 #include "video/sample_grabber.h"
+#include "video/wmv_file.h"
 
 namespace sacred {
 namespace {
@@ -28,54 +33,16 @@ using dshow::ISampleGrabberCB;
 constexpr double kUnits = 10000000.0;  // REFERENCE_TIME: 100 ns
 constexpr size_t kQueueFrames = 4;
 
-template <typename T>
-class Com {
-public:
-    Com() = default;
-    Com(const Com&) = delete;
-    Com& operator=(const Com&) = delete;
-    ~Com() { reset(); }
-    void reset() {
-        if (p_) p_->Release();
-        p_ = nullptr;
-    }
-    T* get() const { return p_; }
-    T* operator->() const { return p_; }
-    explicit operator bool() const { return p_ != nullptr; }
-    T** put() {
-        reset();
-        return &p_;
-    }
-    void** put_void() { return reinterpret_cast<void**>(put()); }
-
-private:
-    T* p_ = nullptr;
-};
-
-class Lock {
-public:
-    explicit Lock(CRITICAL_SECTION& cs) : cs_(cs) { EnterCriticalSection(&cs_); }
-    ~Lock() { LeaveCriticalSection(&cs_); }
-    Lock(const Lock&) = delete;
-    Lock& operator=(const Lock&) = delete;
-
-private:
-    CRITICAL_SECTION& cs_;
-};
+// The void** form of re::ComPtr::put() that CoCreateInstance and QueryInterface ask for.
+template <class T>
+void** out_void(re::ComPtr<T>& p) {
+    return reinterpret_cast<void**>(p.put());
+}
 
 std::string hr_text(HRESULT hr) {
     char buf[32];
     std::snprintf(buf, sizeof(buf), "HRESULT 0x%08lX", static_cast<unsigned long>(hr));
     return buf;
-}
-
-std::wstring widen(const std::string& s) {
-    if (s.empty()) return std::wstring();
-    const int n = MultiByteToWideChar(CP_ACP, 0, s.c_str(), -1, nullptr, 0);
-    std::wstring w(size_t(n > 0 ? n : 1), L'\0');
-    MultiByteToWideChar(CP_ACP, 0, s.c_str(), -1, &w[0], n);
-    w.resize(wcslen(w.c_str()));
-    return w;
 }
 
 // Medientyp freigeben (FreeMediaType der DirectShow-Basisklassen, die wir nicht benutzen).
@@ -95,7 +62,7 @@ void delete_media_type(AM_MEDIA_TYPE* mt) {
 
 // Erster Ein- oder Ausgangspin eines Filters.
 bool find_pin(IBaseFilter* filter, PIN_DIRECTION dir, IPin** out) {
-    Com<IEnumPins> pins;
+    re::ComPtr<IEnumPins> pins;
     if (FAILED(filter->EnumPins(pins.put()))) return false;
     IPin* pin = nullptr;
     while (pins->Next(1, &pin, nullptr) == S_OK) {
@@ -111,7 +78,7 @@ bool find_pin(IBaseFilter* filter, PIN_DIRECTION dir, IPin** out) {
 
 // Haupttyp und Untertyp des ersten angebotenen Medientyps eines Pins.
 bool pin_major_type(IPin* pin, GUID& major, GUID& sub) {
-    Com<IEnumMediaTypes> types;
+    re::ComPtr<IEnumMediaTypes> types;
     if (FAILED(pin->EnumMediaTypes(types.put()))) return false;
     AM_MEDIA_TYPE* mt = nullptr;
     if (types->Next(1, &mt, nullptr) != S_OK || !mt) return false;
@@ -159,12 +126,10 @@ struct MoviePlayer::Impl : public ISampleGrabberCB {
         double time = 0;
     };
 
-    Impl() { InitializeCriticalSection(&cs); }
     ~Impl() {
         teardown();
         com.reset();  // erst nach dem Freigeben aller Schnittstellen
         if (capture_event) CloseHandle(capture_event);
-        DeleteCriticalSection(&cs);
     }
 
     // IUnknown: das Objekt lebt so lange wie der Graph (teardown löst den Rückruf vor dem Löschen).
@@ -193,7 +158,7 @@ struct MoviePlayer::Impl : public ISampleGrabberCB {
         double t = sample_time;
         if (SUCCEEDED(sample->GetTime(&t0, &t1))) t = double(t0) / kUnits;
 
-        Lock lock(cs);
+        const re::LockGuard lock(cs);
         const double media_time = segment_base + t;
         if (capturing) {
             if (capture_done || media_time < capture_target) return S_OK;
@@ -221,7 +186,7 @@ struct MoviePlayer::Impl : public ISampleGrabberCB {
     // than 16 bits counts with its upper 16.
     STDMETHODIMP BufferCB(double, BYTE* data, long len) override {
         if (!data || len <= 0) return S_OK;
-        const Lock lock(cs);
+        const re::LockGuard lock(cs);
         for (long i = sound_sample_bytes - 2; i >= 0 && i + 1 < len; i += sound_sample_bytes) {
             int16_t v = 0;
             std::memcpy(&v, data + i, sizeof(v));
@@ -242,7 +207,7 @@ struct MoviePlayer::Impl : public ISampleGrabberCB {
     }
 
     void clear_queue() {
-        Lock lock(cs);
+        const re::LockGuard lock(cs);
         while (!queue.empty()) {
             pool.push_back(std::move(queue.front().img));
             queue.pop_front();
@@ -287,13 +252,13 @@ struct MoviePlayer::Impl : public ISampleGrabberCB {
     void poll_events();
 
     std::unique_ptr<ComScope> com;  // COM bleibt initialisiert, solange der Abspieler lebt
-    Com<IGraphBuilder> graph;
-    Com<IMediaControl> control;
-    Com<IMediaSeeking> seeking;
-    Com<IMediaEvent> event;
-    Com<IMediaFilter> filter;
-    Com<ISampleGrabber> grabber;
-    Com<ISampleGrabber> audio_grabber;
+    re::ComPtr<IGraphBuilder> graph;
+    re::ComPtr<IMediaControl> control;
+    re::ComPtr<IMediaSeeking> seeking;
+    re::ComPtr<IMediaEvent> event;
+    re::ComPtr<IMediaFilter> filter;
+    re::ComPtr<ISampleGrabber> grabber;
+    re::ComPtr<ISampleGrabber> audio_grabber;
     MovieInfo info;
     bool open = false;
     bool realtime = true;
@@ -301,7 +266,7 @@ struct MoviePlayer::Impl : public ISampleGrabberCB {
     std::string error;
 
     // Geteilt mit dem Streaming-Faden (unter cs).
-    CRITICAL_SECTION cs;
+    re::Lock cs;
     int width = 0;
     int height = 0;
     bool bottom_up = true;
@@ -331,19 +296,18 @@ bool MoviePlayer::Impl::build(const std::string& path, const MovieOpenOptions& r
     finished = false;
     error.clear();
 
-    HRESULT hr =
-        CoCreateInstance(CLSID_FilterGraph, nullptr, CLSCTX_INPROC_SERVER, IID_IGraphBuilder, graph.put_void());
+    HRESULT hr = CoCreateInstance(CLSID_FilterGraph, nullptr, CLSCTX_INPROC_SERVER, IID_IGraphBuilder, out_void(graph));
     if (FAILED(hr)) return fail(err, "DirectShow fehlt (Filter Graph, " + hr_text(hr) + ")");
 
     // Quelle: WM ASF Reader ausdrücklich (Windows 11 trägt .wmv nicht unter "Media Type\Extensions" ein),
     // sonst die Wahl des Graphen nach Dateiinhalt.
     const std::wstring wpath = widen(path);
-    Com<IBaseFilter> source;
-    hr = CoCreateInstance(CLSID_WMAsfReader, nullptr, CLSCTX_INPROC_SERVER, IID_IBaseFilter, source.put_void());
+    re::ComPtr<IBaseFilter> source;
+    hr = CoCreateInstance(CLSID_WMAsfReader, nullptr, CLSCTX_INPROC_SERVER, IID_IBaseFilter, out_void(source));
     if (SUCCEEDED(hr)) {
         hr = graph->AddFilter(source.get(), L"WM ASF Reader");
-        Com<IFileSourceFilter> fs;
-        if (SUCCEEDED(hr)) hr = source->QueryInterface(IID_IFileSourceFilter, fs.put_void());
+        re::ComPtr<IFileSourceFilter> fs;
+        if (SUCCEEDED(hr)) hr = source->QueryInterface(IID_IFileSourceFilter, out_void(fs));
         if (SUCCEEDED(hr)) hr = fs->Load(wpath.c_str(), nullptr);
         if (FAILED(hr)) {
             log_line("Film: WM ASF Reader lehnt %s ab (%s), versuche AddSourceFilter", path.c_str(),
@@ -361,10 +325,10 @@ bool MoviePlayer::Impl::build(const std::string& path, const MovieOpenOptions& r
     }
 
     // Ausgänge der Quelle nach Haupttyp.
-    Com<IPin> video_pin, audio_pin;
+    re::ComPtr<IPin> video_pin, audio_pin;
     GUID video_sub = GUID_NULL, audio_sub = GUID_NULL;
     {
-        Com<IEnumPins> pins;
+        re::ComPtr<IEnumPins> pins;
         if (FAILED(source->EnumPins(pins.put()))) return fail(err, "Quelle ohne Pins");
         IPin* pin = nullptr;
         while (pins->Next(1, &pin, nullptr) == S_OK) {
@@ -388,11 +352,11 @@ bool MoviePlayer::Impl::build(const std::string& path, const MovieOpenOptions& r
     if (!video_pin) return fail(err, "kein Videostrom in " + path);
 
     // Video: Sample Grabber (RGB32) und Null Renderer.
-    Com<IBaseFilter> grabber_filter, null_filter;
+    re::ComPtr<IBaseFilter> grabber_filter, null_filter;
     if (!add_filter(dshow::kClsidSampleGrabber, L"Bildabgriff", grabber_filter.put(), err,
                     "Sample Grabber (qedit.dll)"))
         return false;
-    hr = grabber_filter->QueryInterface(dshow::kIidSampleGrabber, grabber.put_void());
+    hr = grabber_filter->QueryInterface(dshow::kIidSampleGrabber, out_void(grabber));
     if (FAILED(hr)) return fail(err, "ISampleGrabber fehlt (" + hr_text(hr) + ")");
     AM_MEDIA_TYPE want = {};
     want.majortype = MEDIATYPE_Video;
@@ -404,7 +368,7 @@ bool MoviePlayer::Impl::build(const std::string& path, const MovieOpenOptions& r
     if (!add_filter(dshow::kClsidNullRenderer, L"Bildende", null_filter.put(), err, "Null Renderer (qedit.dll)"))
         return false;
 
-    Com<IPin> grab_in, grab_out, null_in;
+    re::ComPtr<IPin> grab_in, grab_out, null_in;
     if (!find_pin(grabber_filter.get(), PINDIR_INPUT, grab_in.put()) ||
         !find_pin(grabber_filter.get(), PINDIR_OUTPUT, grab_out.put()) ||
         !find_pin(null_filter.get(), PINDIR_INPUT, null_in.put()))
@@ -422,7 +386,7 @@ bool MoviePlayer::Impl::build(const std::string& path, const MovieOpenOptions& r
     if (FAILED(grabber->GetConnectedMediaType(&mt))) return fail(err, "Bildformat unbekannt");
     if (mt.formattype == FORMAT_VideoInfo && mt.cbFormat >= sizeof(VIDEOINFOHEADER) && mt.pbFormat) {
         const BITMAPINFOHEADER& bi = reinterpret_cast<const VIDEOINFOHEADER*>(mt.pbFormat)->bmiHeader;
-        Lock lock(cs);
+        const re::LockGuard lock(cs);
         width = bi.biWidth;
         height = bi.biHeight < 0 ? -bi.biHeight : bi.biHeight;
         bottom_up = bi.biHeight > 0;
@@ -456,19 +420,19 @@ bool MoviePlayer::Impl::build(const std::string& path, const MovieOpenOptions& r
             info.audio_note = std::string("Ton (Formatkennung ") + tag + ") nicht abspielbar: " + hr_text(hr);
         }
     } else if (opt.audio == MovieAudio::Decode) {
-        Com<IBaseFilter> ag, an;
+        re::ComPtr<IBaseFilter> ag, an;
         if (!add_filter(dshow::kClsidSampleGrabber, L"Tonabgriff", ag.put(), err, "Sample Grabber (qedit.dll)"))
             return false;
         if (!add_filter(dshow::kClsidNullRenderer, L"Tonende", an.put(), err, "Null Renderer (qedit.dll)"))
             return false;
-        if (FAILED(ag->QueryInterface(dshow::kIidSampleGrabber, audio_grabber.put_void())))
+        if (FAILED(ag->QueryInterface(dshow::kIidSampleGrabber, out_void(audio_grabber))))
             return fail(err, "ISampleGrabber fehlt");
         AM_MEDIA_TYPE pcm = {};
         pcm.majortype = MEDIATYPE_Audio;
         pcm.subtype = MEDIASUBTYPE_PCM;
         audio_grabber->SetMediaType(&pcm);
         audio_grabber->SetBufferSamples(FALSE);
-        Com<IPin> ain, aout, nin;
+        re::ComPtr<IPin> ain, aout, nin;
         find_pin(ag.get(), PINDIR_INPUT, ain.put());
         find_pin(ag.get(), PINDIR_OUTPUT, aout.put());
         find_pin(an.get(), PINDIR_INPUT, nin.put());
@@ -493,10 +457,10 @@ bool MoviePlayer::Impl::build(const std::string& path, const MovieOpenOptions& r
         }
     }
 
-    if (FAILED(graph->QueryInterface(IID_IMediaControl, control.put_void())) ||
-        FAILED(graph->QueryInterface(IID_IMediaSeeking, seeking.put_void())) ||
-        FAILED(graph->QueryInterface(IID_IMediaEvent, event.put_void())) ||
-        FAILED(graph->QueryInterface(IID_IMediaFilter, filter.put_void())))
+    if (FAILED(graph->QueryInterface(IID_IMediaControl, out_void(control))) ||
+        FAILED(graph->QueryInterface(IID_IMediaSeeking, out_void(seeking))) ||
+        FAILED(graph->QueryInterface(IID_IMediaEvent, out_void(event))) ||
+        FAILED(graph->QueryInterface(IID_IMediaFilter, out_void(filter))))
         return fail(err, "Steuerschnittstellen des Graphen fehlen");
     // Ohne Uhr: jeder Renderer gibt sofort weiter, der Graph dekodiert so schnell er kann.
     if (!realtime) filter->SetSyncSource(nullptr);
@@ -504,7 +468,7 @@ bool MoviePlayer::Impl::build(const std::string& path, const MovieOpenOptions& r
     LONGLONG dur = 0;
     if (SUCCEEDED(seeking->GetDuration(&dur))) info.duration = double(dur) / kUnits;
     {
-        Lock lock(cs);
+        const re::LockGuard lock(cs);
         segment_base = 0;
     }
     open = true;
@@ -531,6 +495,11 @@ MoviePlayer::~MoviePlayer() = default;
 
 bool MoviePlayer::open(const std::string& path, const MovieOpenOptions& opt, std::string* error) {
     close();
+    const std::string fault = wmv_fault(path);
+    if (!fault.empty()) {
+        if (error) *error = fault;
+        return false;
+    }
     return impl_->build(path, opt, error);
 }
 
@@ -546,7 +515,7 @@ const MovieInfo& MoviePlayer::info() const {
 
 MovieSoundStats MoviePlayer::sound_stats() const {
     MovieSoundStats s;
-    const Lock lock(impl_->cs);
+    const re::LockGuard lock(impl_->cs);
     if (impl_->sound_bytes_per_s <= 0) return s;
     s.measured = true;
     s.seconds = double(impl_->sound_bytes) / impl_->sound_bytes_per_s;
@@ -571,7 +540,7 @@ bool MoviePlayer::seek(double seconds) {
         impl_->seeking->SetPositions(&t, AM_SEEKING_AbsolutePositioning, nullptr, AM_SEEKING_NoPositioning);
     if (FAILED(hr)) return false;
     {
-        Lock lock(impl_->cs);
+        const re::LockGuard lock(impl_->cs);
         impl_->segment_base = seconds;
     }
     impl_->clear_queue();
@@ -594,7 +563,7 @@ bool MoviePlayer::finished() {
 bool MoviePlayer::take_frame(Image& out, double* time) {
     if (!impl_->open) return false;
     const double now = impl_->realtime ? position() + 0.005 : 1e30;
-    Lock lock(impl_->cs);
+    const re::LockGuard lock(impl_->cs);
     bool got = false;
     while (!impl_->queue.empty() && impl_->queue.front().time <= now) {
         Impl::Frame& f = impl_->queue.front();
@@ -622,7 +591,7 @@ bool MoviePlayer::grab_frame_at(double seconds, Image& out, double* frame_time, 
     m.clear_queue();
     const double half = m.info.fps > 0 ? 0.5 / m.info.fps : 0.02;
     {
-        Lock lock(m.cs);
+        const re::LockGuard lock(m.cs);
         m.capturing = true;
         m.capture_done = false;
         m.capture_target = seconds - half;
@@ -642,7 +611,7 @@ bool MoviePlayer::grab_frame_at(double seconds, Image& out, double* frame_time, 
         }
     }
     m.control->Stop();
-    Lock lock(m.cs);
+    const re::LockGuard lock(m.cs);
     m.capturing = false;
     if (!ok || !m.capture_done) return false;
     std::swap(out, m.capture_img);

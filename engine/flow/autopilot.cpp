@@ -38,6 +38,8 @@ constexpr int kLookAhead = 10;        // so viele Zellen des Wegs voraus klickt 
 constexpr int kBlowSeconds = 60;      // so long he reckons with a blow like the hardest one
 constexpr int kSortPause = 90 * kHz;  // frames between two times he sorts the backpack
 constexpr int kFoeSight = 8;          // cells: so far he goes for those who fight him
+constexpr int kArcherSight = 20;      // cells: so far he goes for one who has just hit him from there
+constexpr int kUnderFire = 10 * kHz;  // frames after a hit in which he reckons with the next arrow
 constexpr int kLootReach = 12;        // cells: so far he walks for a potion or loot worth taking
 constexpr int kLootRun = 30 * kHz;    // frames on the way to a thing before he clicks it again
 constexpr int kOntoReach = 4;         // "gate": from so many cells away he aims at the very cell
@@ -47,10 +49,8 @@ constexpr int kRestSeconds = 240;     // at most this long in one go
 constexpr int kFriendNear = 30;       // cells: while somebody fights for him there he does not rest
 constexpr int kFriendReach = 16;      // cells: so far he leaves the way for him ...
 constexpr int kFriendTries = 120;     // ... and for so many tries per foe
-constexpr double kFriendFirst = 1e6;  // added to the distance of whoever does not strike a friend
 constexpr int kSectorCells = 64;
 constexpr int kJump = 100;          // cells off his way: no walk, a portal
-constexpr int kPortalReach = 10;    // cells: so near the end of a portal the way back through it lies
 constexpr int kVainBlows = 20;      // so many clicks on a foe without effect, then he walks on ...
 constexpr int kVainStrikes = 10;    // ... but not before he could strike so often: some blows miss
 constexpr int kVainArts = 2;        // so many arts without effect, then he strikes with the weapon
@@ -59,6 +59,7 @@ constexpr int kArtRest = 30 * kHz;  // frames before he tries that art again
 constexpr int kWaryLeg = 2 * kHz / 3;  // while wary he clicks on before he has arrived
 constexpr int kWokenBy = 16;           // cells: with a sleeping enemy so near he does not rest or tidy up
 constexpr int kWalkOn = 3 * kHz;       // frames before he strikes again
+constexpr int kJumpCells = 30;         // farther from one look to the next is a teleport
 
 struct Verb {
     const char* name;
@@ -84,18 +85,9 @@ bool safe_point(const AutopilotView& v, float x, float y) {
     return x >= r.x + 0.07f * r.w && x <= r.x + 0.87f * r.w && y >= r.y + 0.10f * r.h && y <= r.y + 0.80f * r.h;
 }
 
-// A click left of the window does nothing (app/game_shell.cpp takes mouse_x >= 0 only). After 30 such clicks in a row
-// the point moves into the picture: that click walks him towards the foe.
-bool into_window(const AutopilotView& v, float& x, float& y, int& outside) {
+bool in_window(const AutopilotView& v, float x, float y) {
     const RectF r = click_window(v);
-    if (x >= r.x) {
-        outside = 0;
-        return true;
-    }
-    if (++outside <= 30) return true;
-    x = r.x + 0.07f * r.w;
-    y = (std::min)((std::max)(y, r.y + 0.10f * r.h), r.y + 0.80f * r.h);
-    return true;
+    return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 
 // Liegt an der Zelle noch eine Klickfläche eines Skripts (auf irgendeiner Ebene)?
@@ -157,9 +149,8 @@ bool parse_tile(const std::string& text, Tile& out) {
 namespace {
 std::vector<std::string> route_names(const std::string& dir) {
     std::vector<std::string> names;
-    for (const DirEntry& e : list_directory(dir))
-        if (!e.is_dir && e.name.size() > 6 && e.name.compare(e.name.size() - 6, 6, ".route") == 0)
-            names.push_back(e.name);
+    for (const std::string& name : re::list_dir(re::native_path(dir), kOnlyFiles))
+        if (name.size() > 6 && name.compare(name.size() - 6, 6, ".route") == 0) names.push_back(name);
     std::sort(names.begin(), names.end());
     return names;
 }
@@ -202,7 +193,7 @@ std::vector<RouteSection> load_routes(const std::string& dir, int hero_class) {
         return out;
     }
     // Other classes: the common program start (01_start), their own way from klasse<n> to Treville, then the chapters
-    // every class shares, from 09_porto on (the script trees are the same from quest 43).
+    // every class shares, from 09_beute on (the script trees are the same from quest 43).
     if (hero_figure_index(hero_class) < 0)
         throw std::runtime_error("keine Klasse " + std::to_string(hero_class) + " (1 bis 6, 8, 9)");
     const std::string own = path_join(dir, "klasse" + std::to_string(hero_class));
@@ -382,6 +373,27 @@ void Autopilot::walk_click(AutopilotView& v, int cx, int cy) {
     queue_.push_back(m);
 }
 
+namespace {
+
+// The points of a thing or a talking figure he clicks on, as shares of its frame.
+constexpr float kUsePoints[][2] = {{0.5f, 0.5f}, {0.5f, 0.3f}, {0.5f, 0.7f}, {0.3f, 0.5f}, {0.7f, 0.5f}, {0.5f, 0.9f}};
+
+// The foe drawn before all points of this thing: no click reaches it while he stands there. 0: none.
+uint32_t foe_before(AutopilotView& v, uint32_t object) {
+    uint32_t foe = 0;
+    for (const scene::ActorHit& h : v.hits()) {
+        if (h.kind != scene::ActorHit::Object || h.id != object) continue;
+        for (const auto& p : kUsePoints) {
+            const AutopilotPick k = v.pick(h.x0 + p[0] * (h.x1 - h.x0), h.y0 + p[1] * (h.y1 - h.y0));
+            if (k.object == object) return 0;
+            if (k.enemy) foe = k.enemy;
+        }
+    }
+    return foe;
+}
+
+}  // namespace
+
 void Autopilot::use_click(AutopilotView& v, uint32_t id, bool creature) {
     queue_.push_back(Micro());
     Micro m;
@@ -397,8 +409,7 @@ void Autopilot::use_click(AutopilotView& v, uint32_t id, bool creature) {
         for (const scene::ActorHit& h : v.hits()) {
             if (h.kind != kind || h.id != id) continue;
             const float w = h.x1 - h.x0, t = h.y1 - h.y0;
-            const float at[][2] = {{0.5f, 0.5f}, {0.5f, 0.3f}, {0.5f, 0.7f}, {0.3f, 0.5f}, {0.7f, 0.5f}, {0.5f, 0.9f}};
-            for (const auto& p : at) {
+            for (const auto& p : kUsePoints) {
                 x = h.x0 + p[0] * w;
                 y = h.y0 + p[1] * t;
                 if (hit(x, y)) return true;
@@ -409,24 +420,47 @@ void Autopilot::use_click(AutopilotView& v, uint32_t id, bool creature) {
     queue_.push_back(m);
 }
 
+namespace {
+
+// The points of a figure he aims at, as shares of its frame: down the middle first, then the whole of it.
+constexpr float kAimAcross[] = {0.5f, 0.25f, 0.75f, 0.1f, 0.9f};
+constexpr float kAimDown[] = {0.5f, 0.3f, 0.7f, 0.1f, 0.9f};
+
+// Whether a click can reach this foe: the game takes none beside its picture.
+bool in_picture(AutopilotView& v, uint32_t enemy) {
+    for (const scene::ActorHit& h : v.hits()) {
+        if (h.kind != scene::ActorHit::Creature || h.id != enemy) continue;
+        for (const float side : kAimAcross)
+            for (const float f : kAimDown)
+                if (in_window(v, h.x0 + side * (h.x1 - h.x0), h.y0 + f * (h.y1 - h.y0))) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 void Autopilot::attack_click(AutopilotView& v, uint32_t enemy, bool right) {
+    if (!in_picture(v, enemy)) {
+        if (const game::Creature* c = creature_by_id(*v.session(), enemy)) walk_click(v, c->cell_x(), c->cell_y());
+        return;
+    }
     queue_.push_back(Micro());
     Micro m;
     m.op = Micro::Op::Aim;
     m.right = right;
     m.aim = [this, &v, enemy](float& x, float& y) {
         float any_x = -1, any_y = -1;
-        // Erst die Mittelachse, dann die ganze Figur.
-        for (const float side : {0.5f, 0.25f, 0.75f, 0.1f, 0.9f}) {
+        for (const float side : kAimAcross) {
             for (const scene::ActorHit& h : v.hits()) {
                 if (h.kind != scene::ActorHit::Creature || h.id != enemy) continue;
-                for (const float f : {0.5f, 0.3f, 0.7f, 0.1f, 0.9f}) {
+                for (const float f : kAimDown) {
                     x = h.x0 + side * (h.x1 - h.x0);
                     y = h.y0 + f * (h.y1 - h.y0);
+                    if (!in_window(v, x, y)) continue;
                     const AutopilotPick k = v.pick(x, y);
                     // dort ginge der Klick nicht an den Gegner
                     if (!k.enemy || k.creature || k.object || v.over_bar(x, y)) continue;
-                    if (k.enemy == enemy) return into_window(v, x, y, outside_);
+                    if (k.enemy == enemy) return true;
                     any_x = x, any_y = y;  // ein anderer Gegner steht davor: der tut es auch
                 }
             }
@@ -628,9 +662,11 @@ Autopilot::Step Autopilot::step_gate(AutopilotView& v, const RouteStep& s) {
     // Ein Sprung des Helden um mehr als 30 Zellen von einem Bild zum nächsten ist der Teleport durch das Tor, auch wenn
     // er nicht bei der angegebenen Zielstelle landet (Zielstelle 0 0, wenn sie nicht bekannt ist).
     constexpr int kOnWay = 1, kBack = 2;
-    const bool jumped = st_.phase > 0 && cells(h.cell_x(), h.cell_y(), st_.jump_x, st_.jump_y) > 30;
+    // In a fight he can go through it and come back before this step looks again: that was no way through.
+    const bool jumped = st_.jumped && cells(h.cell_x(), h.cell_y(), st_.seen_x, st_.seen_y) > kJumpCells;
     const bool elsewhere = !named && cells(st_.jump_x, st_.jump_y, gate_x_, gate_y_) > kPortalReach;
-    st_.jump_x = h.cell_x(), st_.jump_y = h.cell_y();
+    st_.jumped = false;
+    st_.seen_x = h.cell_x(), st_.seen_y = h.cell_y();
     if (jumped) {
         say(format("gate: Teleport nach %d,%d", h.cell_x(), h.cell_y()));
         // Far from this gate he stepped on another one (the one he has just come out of): back through it.
@@ -641,6 +677,7 @@ Autopilot::Step Autopilot::step_gate(AutopilotView& v, const RouteStep& s) {
         if (!back && st_.phase != kBack) return Step::Done;
         st_.phase = back ? kBack : kOnWay;
         st_.goal_x = portal.x, st_.goal_y = portal.y;
+        st_.retreat.landed();
     }
     st_.phase = (std::max)(st_.phase, kOnWay);
     int gx = 0, gy = 0;
@@ -654,7 +691,13 @@ Autopilot::Step Autopilot::step_gate(AutopilotView& v, const RouteStep& s) {
         fail("kein Objekt mit dem Namen " + s.args[0]);
         return Step::Failed;
     }
-    st_.onto = true;
+    const bool back = st_.retreat.walks_back(h.cell());
+    if (back) {
+        if (st_.onto) say(format("gate: no click moves him at %d,%d, a few steps back", h.cell_x(), h.cell_y()));
+        st_.stuck = st_.wander = 0;
+        gx = st_.retreat.start().x, gy = st_.retreat.start().y;
+    }
+    st_.onto = !back;
     walk_click(v, gx, gy);
     cooldown_ = 10;
     return Step::Busy;
@@ -814,30 +857,13 @@ Autopilot::Step Autopilot::step_march(AutopilotView& v, const RouteStep& s) {
     return Step::Busy;
 }
 
-Autopilot::Step Autopilot::touch_object(AutopilotView& v, const game::WorldObject& o) {
-    const game::Hero& h = v.session()->game().hero();
-    const int away = cells(h.cell_x(), h.cell_y(), o.cx, o.cy);
-    // Used when the walk after the click ended beside it. A blow at a foe in between drops the order: click again,
-    // at most eight times (a thing he uses from farther off).
-    if (st_.tries > 0 && h.gait == game::Gait::Stand && (away <= 2 || st_.tries >= 8)) return Step::Done;
-    if (away > 6) {
-        walk_click(v, o.cx, o.cy);
-        cooldown_ = 30;
-        return Step::Busy;
-    }
-    ++st_.tries;
-    use_click(v, o.id);
-    cooldown_ = 120;
-    return Step::Busy;
-}
-
 Autopilot::Step Autopilot::step_talk(AutopilotView& v, const RouteStep& s) {
     game::GameSession* session = v.session();
     const interact::Interaction* in = v.interaction();
     if (!session || !in || v.state() != State::Playing) return Step::Busy;
     const game::Creature* c = session->population().find_creature(s.args[0]);
-    if (!c && s.verb == "touch") {  // a named thing with a function (the pump switch of the dam, res:SCHALTER_STAUDAMM)
-        if (const game::WorldObject* o = session->population().find_object(s.args[0])) return touch_object(v, *o);
+    if (!c && s.verb == "touch") {  // the pump switch of the dam (res:SCHALTER_STAUDAMM) is a container to the game
+        if (const game::WorldObject* o = session->population().find_object(s.args[0])) return open_container(v, *o);
     }
     if (!c) {
         // Was er angeklickt hat und danach weg ist, hat sich durch sein eigenes Gespräch entfernt (das Dämonenhorn
@@ -879,8 +905,7 @@ void Autopilot::click_creature(AutopilotView& v, uint32_t id) {
 
 Autopilot::Step Autopilot::step_open(AutopilotView& v, const RouteStep& s) {
     game::GameSession* session = v.session();
-    const interact::Interaction* in = v.interaction();
-    if (!session || !in || v.state() != State::Playing) return Step::Busy;
+    if (!session || !v.interaction() || v.state() != State::Playing) return Step::Busy;
     const int cx = number(s, 0), cy = number(s, 1);
     const game::WorldObject* box = nullptr;
     for (const game::WorldObject& o : session->population().objects())
@@ -889,21 +914,33 @@ Autopilot::Step Autopilot::step_open(AutopilotView& v, const RouteStep& s) {
         fail("kein Behälter in der Zelle");
         return Step::Failed;
     }
-    if (in->container_emptied(*box)) {
+    return open_container(v, *box);
+}
+
+Autopilot::Step Autopilot::open_container(AutopilotView& v, const game::WorldObject& box) {
+    if (v.interaction()->container_emptied(box)) {
         cooldown_ = 60;
         return Step::Done;
     }
-    const game::Hero& h = session->game().hero();
-    if (cells(h.cell_x(), h.cell_y(), cx, cy) > 6) {
-        walk_click(v, cx, cy);
+    const game::Hero& h = v.session()->game().hero();
+    if (cells(h.cell_x(), h.cell_y(), box.cx, box.cy) > 6) {
+        walk_click(v, box.cx, box.cy);
         cooldown_ = 30;
         return Step::Busy;
+    }
+    // A sleeping gargoyle stood before the pump switch of the dam, and no click reached it (SAC-7760).
+    game::GameSession& session = *v.session();
+    const uint32_t foe = session.has_combat() ? foe_before(v, box.id) : 0;
+    if (foe && !st_.refused.count(foe) && session.combat().attackable(foe)) {
+        if (st_.target != foe) say(format("creature %u hides the container, he strikes it first", foe));
+        st_.target = foe;
+        return fight_foe(v, *creature_by_id(session, foe), false);
     }
     if (++st_.tries > 15) {
         fail("der Behälter lässt sich nicht öffnen");
         return Step::Failed;
     }
-    use_click(v, box->id);
+    use_click(v, box.id);
     cooldown_ = 120;
     return Step::Busy;
 }
@@ -946,107 +983,6 @@ Autopilot::Step Autopilot::step_area(AutopilotView& v, const RouteStep& s) {
     };
     queue_.push_back(m);
     cooldown_ = 60;
-    return Step::Busy;
-}
-
-Autopilot::Step Autopilot::step_hunt(AutopilotView& v, const RouteStep& s) {
-    game::GameSession* session = v.session();
-    if (!session || !session->has_combat() || v.state() != State::Playing) return Step::Busy;
-    const int cx = number(s, 0), cy = number(s, 1), radius = number(s, 2);
-    // A fourth value names one he has to kill wherever it is (the leader whose death opens the door).
-    // With "!" before the name he leaves that one alone (its death would end the scene too early).
-    const std::string who = s.args.size() > 3 ? s.args[3] : "";
-    const bool spare = !who.empty() && who[0] == '!';
-    const game::Creature* named =
-        who.empty() ? nullptr : session->population().find_creature(spare ? who.substr(1) : who);
-    const uint32_t spared = spare && named ? named->id : 0;
-    if (spare) named = nullptr;
-    const game::Hero& h = session->game().hero();
-    uint32_t target = 0;
-    double best = 1e18;
-    for (const game::Creature& c : session->population().creatures()) {
-        if (c.gone || c.id == spared || st_.refused.count(c.id) || !session->combat().attackable(c.id)) continue;
-        const bool here = cells(c.cell_x(), c.cell_y(), cx, cy) <= radius;
-        const bool on_me = engaged(*session, c.id) && cells(c.cell_x(), c.cell_y(), h.cell_x(), h.cell_y()) <= 6;
-        // With a named one, whoever he went for that walks off is finished too.
-        const bool gone_off =
-            !who.empty() && !spare && st_.attempts.count(c.id) && cells(c.cell_x(), c.cell_y(), cx, cy) <= radius + 20;
-        const bool sought = st_.phase && named && c.id == named->id;
-        if (!here && !on_me && !gone_off && !sought) continue;
-        double d = std::hypot(c.x - h.x, c.y - h.y);
-        // In a crowd another one is nearest every moment: he finishes the one he has begun with.
-        if (c.id == foe_ && frames_ >= foe_leave_until_ && cells(c.cell_x(), c.cell_y(), h.cell_x(), h.cell_y()) <= 3)
-            d = 0;
-        // Whoever strikes a friend comes first: the abbess dies beside him while he brings down his own foes.
-        if (!fights_friend(*session, c.id)) d += kFriendFirst;
-        if (d < best) best = d, target = c.id;
-    }
-    if (target) {
-        st_.quiet = 0;
-        const game::Creature* c = creature_by_id(*session, target);
-        const game::HeroFight& hf = session->combat().hero();
-        const bool close_by = cells(c->cell_x(), c->cell_y(), h.cell_x(), h.cell_y()) <= 6;
-        if (session->combat().arts().playing() && close_by) {  // eine Kunst wird gespielt: nichts dazwischen klicken
-                                                               // (geht er noch hin, gibt ein Klick sie auf)
-            cooldown_ = 10;
-            return Step::Busy;
-        }
-        if (close_by && frames_ < foe_leave_until_) {  // his blows did not land: goes around him, a side at a time
-            static const int sides[4][2] = {{3, 0}, {0, 3}, {-3, 0}, {0, -3}};
-            const int* side = sides[foe_side_ % 4];
-            walk_click(v, c->cell_x() + side[0], c->cell_y() + side[1]);
-            cooldown_ = 30;
-            return Step::Busy;
-        }
-        if (close_by && blows_in_vain(*session, target)) return Step::Busy;
-        if (close_by && !session->combat().hero_dead() && use_art(v, target)) return Step::Busy;
-        if (hf.target == target && hf.phase != game::HeroFight::Phase::Idle) {
-            // An approach that ends before a closed door never arrives: after a minute without a step he lets that one
-            // be.
-            const bool held = hf.phase == game::HeroFight::Phase::Approach && h.x == st_.held_x && h.y == st_.held_y;
-            st_.held = held ? st_.held + 1 : 0;
-            st_.held_x = h.x, st_.held_y = h.y;
-            if (st_.held > 240) {
-                st_.refused.insert(target);
-                say(format("Kreatur %u (Typ %d): er kommt nicht näher", target, c->type));
-            }
-            cooldown_ = 15;
-            return Step::Busy;
-        }
-        if (cells(c->cell_x(), c->cell_y(), h.cell_x(), h.cell_y()) > 7) {
-            // Kommt er in einer Minute nicht hin (hinter Mauern, auf einem anderen Stockwerk), lässt er sie.
-            if (++st_.attempts[target] > 120) {
-                st_.refused.insert(target);
-                say(format("Kreatur %u (Typ %d) bei %d,%d ist nicht zu erreichen", target, c->type, c->cell_x(),
-                           c->cell_y()));
-            }
-            walk_click(v, c->cell_x(), c->cell_y());
-            cooldown_ = 30;
-            return Step::Busy;
-        }
-        if (++st_.attempts[target] > 300) {
-            st_.refused.insert(target);
-            say(format("Kreatur %u (Typ %d) ließ sich nicht besiegen", target, c->type));
-        }
-        attack_click(v, target);
-        cooldown_ = 20;
-        return Step::Busy;
-    }
-    if (cells(h.cell_x(), h.cell_y(), cx, cy) > 4) {
-        // A blow beside a portal can put him on it: the way back is the one next to him.
-        game::CellPos to{cx, cy, h.floor};
-        const interact::Interaction* in = v.interaction();
-        st_.onto = in && cells(h.cell_x(), h.cell_y(), cx, cy) > 100 &&
-                   MarchDoors(*session, *in).portal_near(h.cell(), kPortalReach, to);
-        walk_click(v, to.x, to.y);
-        cooldown_ = 30;
-        return Step::Busy;
-    }
-    if (session->combat().arts().playing()) return Step::Busy;  // die letzte Kunst erst ausspielen
-    if (++st_.quiet <= 90) return Step::Busy;
-    // The hunt does not end while the named one lives: from here on he is sought wherever he is (st_.phase).
-    if (!named || st_.phase || !session->combat().attackable(named->id)) return Step::Done;
-    st_.phase = 1;
     return Step::Busy;
 }
 
@@ -1390,6 +1326,7 @@ bool Autopilot::drink(AutopilotView& v) {
     // What the hardest blow of the last seconds took, the next ones may take again: a dragon needs more than a third.
     const int blow = (std::max)(0, health_ - hero.health());
     health_ = hero.health();
+    if (blow > 0) hurt_until_ = frames_ + kUnderFire;
     if (blow >= blow_ || frames_ >= blow_until_) blow_ = blow, blow_until_ = frames_ + kBlowSeconds * kHz;
     if (frames_ < drink_after_ || session->combat().hero_dead()) return false;
     // A giant's first bite is not measured yet: with one near he reckons with the hardest it can deal.
@@ -1453,7 +1390,8 @@ bool Autopilot::interrupt(AutopilotView& v, const RouteStep& s) {
     // The same at the merchant once he is attacked; what hangs on the pointer he still sells first.
     const bool shopping = s.verb == "buy" && v.inventory_open();
     if (shopping && hero.inventory().held()) return false;
-    const int alarm = shopping ? 3 : tidy_open_ ? 8 : 0;  // cells at which an enemy ends it
+    // Cells at which an enemy ends it: all he strikes back at below, else he clicks at an archer through the window.
+    const int alarm = shopping || tidy_open_ ? kFoeSight : 0;
     if (moving && v.inventory_open() && alarm && attacker(*session, alarm)) {
         say("Gegner nah: das Inventar geht zu");
         key("i");
@@ -1462,46 +1400,17 @@ bool Autopilot::interrupt(AutopilotView& v, const RouteStep& s) {
         cooldown_ = 20;
         return true;
     }
+    // Beyond the usual look: an archer twelve cells off shot him down while he rested.
+    const uint32_t archer = frames_ < hurt_until_ ? attacker(*session, kArcherSight) : 0;
     if ((moving || waiting) && frames_ >= foe_leave_until_) {
-        // Whoever strikes a friend beside the way comes first, a friend who dies can end the quest (the abbess).
-        uint32_t enemy = friends_foe(*session, kFriendReach, st_.refused);
-        if (enemy && ++st_.attempts[enemy] > kFriendTries) {
-            st_.refused.insert(enemy);
-            enemy = 0;
-        }
-        // The weakest first, also one who strikes from farther off: a big one before him heals faster than he falls,
-        // while the priests behind it wear him down.
-        if (!enemy) enemy = attacker(*session, kFoeSight);
-        // Kommt er nicht voran und ein Feind steht in der Nähe, der ihn nicht angreift: der verstellt den Weg.
-        if (!enemy && st_.stuck >= 3 && s.verb != "talk" && s.verb != "touch") {
-            enemy = blocker(*session, 5, st_.refused);
-            if (enemy && ++st_.attempts[enemy] > 60) {
-                st_.refused.insert(enemy);
-                say(format("Kreatur %u verstellt den Weg und ließ sich nicht besiegen", enemy));
-                enemy = 0;
-            }
-        }
-        // Given up on as a blocker, yet it keeps striking from one cell beyond reach and he does not get past (a big
-        // spider): back at it, else he stands there for good.
-        if (!enemy && st_.stuck >= 3 && s.verb != "talk" && s.verb != "touch") {
-            const uint32_t striker = attacker(*session, 5);
-            if (st_.refused.count(striker)) enemy = striker;
-        }
-        if (enemy) {
-            if (session->combat().arts().playing()) {  // eine Kunst wird gespielt: nichts dazwischen klicken (geht er
-                                                       // noch hin, gibt ein Klick sie auf)
-                cooldown_ = 10;
-                return true;
-            }
-            if (moving && blows_in_vain(*session, enemy)) return false;
-            if (use_art(v, enemy)) return true;
-            const game::HeroFight& hf = session->combat().hero();
-            if (hf.target != enemy || hf.phase == game::HeroFight::Phase::Idle) attack_click(v, enemy);
-            cooldown_ = 20;
-            return true;
-        }
+        if (const uint32_t enemy = pick_enemy(*session, s, archer)) return strike_back(v, *session, enemy, moving);
     }
-    // In Ruhe, wie ein Spieler nebenbei: Beute, die sich lohnt, einsammeln und Besseres anlegen.
+    return chores(v, *session, s, among_foes || archer != 0);
+}
+
+// In Ruhe, wie ein Spieler nebenbei: Beute, die sich lohnt, einsammeln und Besseres anlegen. foes_near: among foes or
+// shot at by an archer, then he neither tidies nor rests.
+bool Autopilot::chores(AutopilotView& v, game::GameSession& session, const RouteStep& s, bool foes_near) {
     const bool roam = s.verb == "walk" || s.verb == "march" || s.verb == "gate" || s.verb == "open";
     if (tidy_open_ && !roam && v.inventory_open()) {  // ein Schritt, der das Fenster nicht will
         key("i");
@@ -1509,9 +1418,54 @@ bool Autopilot::interrupt(AutopilotView& v, const RouteStep& s) {
         cooldown_ = 20;
         return true;
     }
-    if (!roam || in->trading() || training_ || attacker(*session, 8)) return false;
+    if (!roam || v.interaction()->trading() || training_ || attacker(session, 8)) return false;
     if (scavenge(v)) return true;
-    return !among_foes && (tidy(v) || (!friends_foe(*session, kFriendNear, {}) && rest(hero)));
+    return !foes_near && (tidy(v) || (!friends_foe(session, kFriendNear, {}) && rest(session.character())));
+}
+
+// Whom he strikes back at now; 0: nobody.
+uint32_t Autopilot::pick_enemy(game::GameSession& session, const RouteStep& s, uint32_t archer) {
+    // Whoever strikes a friend beside the way comes first, a friend who dies can end the quest (the abbess).
+    uint32_t enemy = friends_foe(session, kFriendReach, st_.refused);
+    if (enemy && ++st_.attempts[enemy] > kFriendTries) {
+        st_.refused.insert(enemy);
+        enemy = 0;
+    }
+    // The weakest first, also one who strikes from farther off: a big one before him heals faster than he falls,
+    // while the priests behind it wear him down.
+    if (!enemy) enemy = attacker(session, kFoeSight);
+    if (!enemy && archer && ++st_.attempts[archer] <= kFriendTries) enemy = archer;
+    // Kommt er nicht voran und ein Feind steht in der Nähe, der ihn nicht angreift: der verstellt den Weg.
+    if (!enemy && st_.stuck >= 3 && s.verb != "talk" && s.verb != "touch") {
+        enemy = blocker(session, 5, st_.refused);
+        if (enemy && ++st_.attempts[enemy] > 60) {
+            st_.refused.insert(enemy);
+            say(format("Kreatur %u verstellt den Weg und ließ sich nicht besiegen", enemy));
+            enemy = 0;
+        }
+    }
+    // Given up on as a blocker, yet it keeps striking from one cell beyond reach and he does not get past (a big
+    // spider): back at it, else he stands there for good.
+    if (!enemy && st_.stuck >= 3 && s.verb != "talk" && s.verb != "touch") {
+        const uint32_t striker = attacker(session, 5);
+        if (st_.refused.count(striker)) enemy = striker;
+    }
+    return enemy;
+}
+
+// false: no blow now, the step goes on.
+bool Autopilot::strike_back(AutopilotView& v, game::GameSession& session, uint32_t enemy, bool moving) {
+    if (session.combat().arts().playing()) {  // eine Kunst wird gespielt: nichts dazwischen klicken (geht er
+                                              // noch hin, gibt ein Klick sie auf)
+        cooldown_ = 10;
+        return true;
+    }
+    if (moving && blows_in_vain(session, enemy)) return false;
+    if (use_art(v, enemy)) return true;
+    const game::HeroFight& hf = session.combat().hero();
+    if (hf.target != enemy || hf.phase == game::HeroFight::Phase::Idle) attack_click(v, enemy);
+    cooldown_ = 20;
+    return true;
 }
 
 bool Autopilot::rest(const game::HeroCharacter& hero) {
@@ -1561,6 +1515,7 @@ bool Autopilot::use_art(AutopilotView& v, uint32_t enemy) {
     const int n = (std::min)(5, game::art_slot_count(hero));
     const auto* foe = session->combat().fight(enemy);
     const int health = foe ? foe->health : 0;
+    if (!in_picture(v, enemy)) return false;
     if (art_try_.id && art_try_.enemy == enemy) {  // what the last art did to him
         art_try_.vain = health < art_try_.health ? 0 : art_try_.vain + 1;
         if (art_try_.vain >= kVainArts) {  // nothing, again: the weapon has its turn for a while
@@ -1711,37 +1666,8 @@ ScriptFrame Autopilot::frame(AutopilotView& v) {
     const bool film = v.state() == State::Movie;
     if (film && !film_runs_) ++films_;
     film_runs_ = film;
-    // Die eine Hilfe und was der Bericht zählt.
     game::GameSession* session = v.session();
-    if (session && session->has_combat()) {
-        session->combat().set_hero_protected(protect_);
-        if (const int n = session->combat().take_hero_saves()) {
-            helps_ += n;
-            const game::Hero& h = session->game().hero();
-            say(format(
-                "Hilfe: Unverwundbarkeit hat den Tod verhindert (%d), Heiltränke im Rucksack: %d, %d Gegner bei %d,%d",
-                helps_, session->has_character() ? healing_potions(session->character().inventory()) : 0,
-                pursuers(*session, 8), h.cell_x(), h.cell_y()));
-        }
-        const bool dead = session->combat().hero_dead();
-        if (dead && !dead_seen_) {
-            ++deaths_;
-            const game::Hero& h = session->game().hero();
-            say(format(
-                "der Held ist gefallen bei %d,%d (%s)", h.cell_x(), h.cell_y(),
-                index_ < sections_[section_].steps.size() ? sections_[section_].steps[index_].text().c_str() : ""));
-        }
-        dead_seen_ = dead;
-    }
-
-    auto emit = [&]() {
-        out_.pointer = mx_ >= 0;
-        out_.mouse_x = mx_;
-        out_.mouse_y = my_;
-        out_.left = left_;
-        out_.right = right_;
-        return out_;
-    };
+    if (session && session->has_combat()) count_help(*session);
 
     if (frames_ - section_start_ > uint64_t(section_limit_)) {
         const RouteSection& sec = sections_[section_];
@@ -1754,62 +1680,7 @@ ScriptFrame Autopilot::frame(AutopilotView& v) {
         if (!queue_.empty()) {
             const Micro m = queue_.front();
             queue_.pop_front();
-            switch (m.op) {
-                case Micro::Op::Look:
-                    out_.look = true;
-                    break;
-                case Micro::Op::Move:
-                    mx_ = m.x, my_ = m.y, left_ = false;
-                    break;
-                case Micro::Op::Press:
-                    left_ = true;
-                    break;
-                case Micro::Op::Release:
-                    left_ = false;
-                    break;
-                case Micro::Op::PressRight:
-                    right_ = true;
-                    break;
-                case Micro::Op::ReleaseRight:
-                    right_ = false;
-                    break;
-                case Micro::Op::Key:
-                    out_.esc = m.text == "esc";
-                    out_.enter = m.text == "enter";
-                    out_.space = m.text == "space";
-                    out_.key_i = m.text == "i";
-                    out_.key_c = m.text == "c";
-                    out_.key_h = m.text == "h";
-                    break;
-                case Micro::Op::Type:
-                    out_.typed = m.text;
-                    break;
-                case Micro::Op::Aim: {
-                    float x = 0, y = 0;
-                    const bool aimed = m.aim(x, y);
-                    if (aimed && v.over_pages(x, y)) {
-                        ++aim_misses_;  // dort läge das Fenster über der Welt: kein Klick, der nächste Versuch kommt
-                                        // später
-                    } else if (aimed) {
-                        mx_ = x, my_ = y, left_ = false, right_ = false;
-                        const AutopilotPick k = v.pick(x, y);
-                        clicks_.push_back(format("Bild %llu: %s auf %.0f,%.0f (Kreatur %u, Objekt %u, Gegner %u)",
-                                                 static_cast<unsigned long long>(frames_), m.right ? "rechts" : "links",
-                                                 x, y, k.creature, k.object, k.enemy));
-                        if (clicks_.size() > 8) clicks_.pop_front();
-                        Micro press, release;
-                        press.op = m.right ? Micro::Op::PressRight : Micro::Op::Press;
-                        release.op = m.right ? Micro::Op::ReleaseRight : Micro::Op::Release;
-                        queue_.push_front(release);
-                        queue_.push_front(press);
-                    }
-                    break;
-                }
-                case Micro::Op::Shot:
-                    out_.shots.push_back(m.text);
-                    out_.look = true;
-                    break;
-            }
+            play(v, m);
             return emit();
         }
         // "await" wartet ohne Pause davor: das Laden dauert nach der Uhr verschieden lang, und "compare" liest
@@ -1824,59 +1695,13 @@ ScriptFrame Autopilot::frame(AutopilotView& v) {
         }
         const RouteSection& sec = sections_[section_];
         if (index_ >= sec.steps.size()) {
-            std::string print;
-            for (const auto& kv : fingerprint(v)) print += kv.first + "=" + kv.second + ";";
-            if (print.empty())
-                say(format("Abschnitt %s fertig (%s)", sec.name.c_str(), passed_.c_str()));
-            else
-                say(format("Abschnitt %s fertig (%s), Spielzeit %.2f s, Prüfsumme %08x", sec.name.c_str(),
-                           passed_.c_str(), session ? session->time() : 0.0, fnv(print)));
-            if (!gap_.empty()) {
-                say("die vermerkte Lücke ist geschlossen, Zeile \"gap\" entfernen: " + gap_);
-                finish(AutopilotResult::GapClosed);
-                return emit();
-            }
-            const bool stop = !stop_after_.empty() && sec.name == stop_after_;
-            passed_.clear();
-            index_ = 0;
-            st_ = StepState();
-            section_start_ = frames_;
-            section_limit_ = 300 * kHz;
-            supply_runs_here_ = 0;
-            if (++section_ >= sections_.size() || stop) {
-                section_ = 0;
-                finish(AutopilotResult::Done);
-                return emit();
-            }
-            v.section_begins(sections_[section_].name);
+            if (end_section(v, session)) return emit();
             continue;
         }
         const RouteStep& s = sec.steps[index_];
-        // Steht der Held 40 s still, obwohl der Schritt ihn bewegen soll: Lage in den Bericht (zur Fehlersuche).
         if (session && session->has_character() && v.state() == State::Playing) {
-            const game::Hero& h = session->game().hero();
-            // The click on a plinth can walk him onto the portal it opens (41_herz): the steps left on the other side
-            // would hold him for ever where no portal leads back.
-            const interact::Interaction* in = v.interaction();
-            const size_t gate = still_x_ < 0 || !errand_.verb.empty()
-                                    ? index_
-                                    : gate_taken_early(sec, index_, {still_x_, still_y_, h.floor}, h.cell());
-            game::CellPos back;
-            if (gate != index_ && !(in && MarchDoors(*session, *in).portal_near(h.cell(), kPortalReach, back))) {
-                say(format("already through \"%s\" during \"%s\"", sec.steps[gate].text().c_str(), s.text().c_str()));
-                index_ = gate;
-                st_ = StepState();
-                still_x_ = h.cell_x(), still_y_ = h.cell_y(), still_since_ = frames_;
-                continue;
-            }
-            const bool travels = s.verb == "walk" || s.verb == "march" || s.verb == "gate" || s.verb == "open";
-            if (h.cell_x() != still_x_ || h.cell_y() != still_y_ || !travels) {
-                still_x_ = h.cell_x(), still_y_ = h.cell_y(), still_since_ = frames_;
-            } else if (frames_ - still_since_ >= 40 * uint64_t(kHz)) {
-                still_since_ = frames_;
-                say("Stillstand bei Schritt \"" + s.text() + "\"");
-                dump(v);
-            }
+            if (skip_taken_gate(v, *session, s)) continue;
+            watch_still(v, session->game().hero(), s);
         }
         if (leave_menu(v, s)) return emit();
         start_errand(v, s);
@@ -1907,7 +1732,6 @@ ScriptFrame Autopilot::frame(AutopilotView& v) {
             st_ = StepState();
         }
     }
-
     const RouteSection& sec = sections_[section_];
     const std::string where =
         index_ < sec.steps.size()
@@ -1920,6 +1744,167 @@ ScriptFrame Autopilot::frame(AutopilotView& v) {
     out_.look = true;
     finish(gap_.empty() ? AutopilotResult::Stuck : AutopilotResult::KnownGap);
     return emit();
+}
+
+ScriptFrame Autopilot::emit() {
+    out_.pointer = mx_ >= 0;
+    out_.mouse_x = mx_;
+    out_.mouse_y = my_;
+    out_.left = left_;
+    out_.right = right_;
+    return out_;
+}
+
+// Die eine Hilfe und was der Bericht zählt.
+void Autopilot::count_help(game::GameSession& session) {
+    session.combat().set_hero_protected(protect_);
+    if (const int n = session.combat().take_hero_saves()) {
+        helps_ += n;
+        const game::Hero& h = session.game().hero();
+        say(format(
+            "Hilfe: Unverwundbarkeit hat den Tod verhindert (%d), Heiltränke im Rucksack: %d, %d Gegner bei %d,%d",
+            helps_, session.has_character() ? healing_potions(session.character().inventory()) : 0,
+            pursuers(session, 8), h.cell_x(), h.cell_y()));
+    }
+    const bool dead = session.combat().hero_dead();
+    if (dead && !dead_seen_) {
+        ++deaths_;
+        const game::Hero& h = session.game().hero();
+        say(format("der Held ist gefallen bei %d,%d (%s)", h.cell_x(), h.cell_y(),
+                   index_ < sections_[section_].steps.size() ? sections_[section_].steps[index_].text().c_str() : ""));
+    }
+    dead_seen_ = dead;
+}
+
+void Autopilot::play(AutopilotView& v, const Micro& m) {
+    switch (m.op) {
+        case Micro::Op::Look:
+            out_.look = true;
+            break;
+        case Micro::Op::Move:
+            mx_ = m.x, my_ = m.y, left_ = false;
+            break;
+        case Micro::Op::Press:
+            left_ = true;
+            break;
+        case Micro::Op::Release:
+            left_ = false;
+            break;
+        case Micro::Op::PressRight:
+            right_ = true;
+            break;
+        case Micro::Op::ReleaseRight:
+            right_ = false;
+            break;
+        case Micro::Op::Key:
+            out_.esc = m.text == "esc";
+            out_.enter = m.text == "enter";
+            out_.space = m.text == "space";
+            out_.key_i = m.text == "i";
+            out_.key_c = m.text == "c";
+            out_.key_h = m.text == "h";
+            break;
+        case Micro::Op::Type:
+            out_.typed = m.text;
+            break;
+        case Micro::Op::Aim:
+            aim(v, m);
+            break;
+        case Micro::Op::Shot:
+            out_.shots.push_back(m.text);
+            out_.look = true;
+            break;
+    }
+}
+
+void Autopilot::aim(AutopilotView& v, const Micro& m) {
+    float x = 0, y = 0;
+    if (!m.aim(x, y)) return;
+    if (v.over_pages(x, y)) {
+        ++aim_misses_;  // dort läge das Fenster über der Welt: kein Klick, der nächste Versuch kommt später
+        return;
+    }
+    mx_ = x, my_ = y, left_ = false, right_ = false;
+    const AutopilotPick k = v.pick(x, y);
+    clicks_.push_back(format("Bild %llu: %s auf %.0f,%.0f (Kreatur %u, Objekt %u, Gegner %u)",
+                             static_cast<unsigned long long>(frames_), m.right ? "rechts" : "links", x, y, k.creature,
+                             k.object, k.enemy));
+    if (clicks_.size() > 8) clicks_.pop_front();
+    Micro press, release;
+    press.op = m.right ? Micro::Op::PressRight : Micro::Op::Press;
+    release.op = m.right ? Micro::Op::ReleaseRight : Micro::Op::Release;
+    queue_.push_front(release);
+    queue_.push_front(press);
+}
+
+// All steps of the section are done: the report line and the next section. true: the run is over.
+bool Autopilot::end_section(AutopilotView& v, game::GameSession* session) {
+    const RouteSection& sec = sections_[section_];
+    std::string print;
+    for (const auto& kv : fingerprint(v)) print += kv.first + "=" + kv.second + ";";
+    if (print.empty())
+        say(format("Abschnitt %s fertig (%s)", sec.name.c_str(), passed_.c_str()));
+    else
+        say(format("Abschnitt %s fertig (%s), Spielzeit %.2f s, Prüfsumme %08x", sec.name.c_str(), passed_.c_str(),
+                   session ? session->time() : 0.0, fnv(print)));
+    if (!gap_.empty()) {
+        say("die vermerkte Lücke ist geschlossen, Zeile \"gap\" entfernen: " + gap_);
+        finish(AutopilotResult::GapClosed);
+        return true;
+    }
+    const bool stop = !stop_after_.empty() && sec.name == stop_after_;
+    passed_.clear();
+    index_ = 0;
+    st_ = StepState();
+    section_start_ = frames_;
+    section_limit_ = 300 * kHz;
+    supply_runs_here_ = 0;
+    if (++section_ >= sections_.size() || stop) {
+        section_ = 0;
+        finish(AutopilotResult::Done);
+        return true;
+    }
+    v.section_begins(sections_[section_].name);
+    return false;
+}
+
+// The click on a plinth can walk him onto the portal it opens (41_herz): the steps left on the other side would hold
+// him for ever where no portal leads back. true: he goes on behind that gate.
+bool Autopilot::skip_taken_gate(AutopilotView& v, game::GameSession& session, const RouteStep& s) {
+    const RouteSection& sec = sections_[section_];
+    const game::Hero& h = session.game().hero();
+    const interact::Interaction* in = v.interaction();
+    const size_t gate = still_x_ < 0 || !errand_.verb.empty()
+                            ? index_
+                            : gate_taken_early(sec, index_, {still_x_, still_y_, h.floor}, h.cell());
+    game::CellPos back;
+    // With a portal back beside him he does what is left on the other side first, if there is anything: a fight
+    // can draw him too far from that portal to find it again (32_erde, SAC-6297).
+    const bool skip = gate != index_ && (only_leads_to(sec, index_, gate) || !in ||
+                                         !MarchDoors(session, *in).portal_near(h.cell(), kPortalReach, back));
+    if (!skip) return false;
+    say(format("already through \"%s\" during \"%s\"", sec.steps[gate].text().c_str(), s.text().c_str()));
+    // Behind the gate, not at it: a fight can draw him off before its step looks where he stands.
+    gate_x_ = number(sec.steps[gate], 0), gate_y_ = number(sec.steps[gate], 1);
+    index_ = gate + 1;
+    st_ = StepState();
+    still_x_ = h.cell_x(), still_y_ = h.cell_y(), still_since_ = frames_;
+    return true;
+}
+
+// Steht der Held 40 s still, obwohl der Schritt ihn bewegen soll: Lage in den Bericht (zur Fehlersuche).
+void Autopilot::watch_still(AutopilotView& v, const game::Hero& h, const RouteStep& s) {
+    // At every look, also while he fights: a foe can draw him farther than that from the way.
+    if (st_.phase > 0 && still_x_ >= 0 && cells(h.cell_x(), h.cell_y(), still_x_, still_y_) > kJumpCells)
+        st_.jumped = true, st_.jump_x = still_x_, st_.jump_y = still_y_;
+    const bool travels = s.verb == "walk" || s.verb == "march" || s.verb == "gate" || s.verb == "open";
+    if (h.cell_x() != still_x_ || h.cell_y() != still_y_ || !travels) {
+        still_x_ = h.cell_x(), still_y_ = h.cell_y(), still_since_ = frames_;
+    } else if (frames_ - still_since_ >= 40 * uint64_t(kHz)) {
+        still_since_ = frames_;
+        say("Stillstand bei Schritt \"" + s.text() + "\"");
+        dump(v);
+    }
 }
 
 }  // namespace sacred::flow

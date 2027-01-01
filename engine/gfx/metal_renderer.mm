@@ -491,6 +491,11 @@ void MetalRenderer::end_frame(Image* capture) {
                 destinationBytesPerImage:bytes];
             [copy endEncoding];
         }
+        if (raster_ && overlay_shown()) {  // after the capture was copied
+            draw_overlay();
+            flush();
+            end_encoders();
+        }
         if (layer_ && raster_) show(commands_);
         submit_uploads();
         [commands_ commit];

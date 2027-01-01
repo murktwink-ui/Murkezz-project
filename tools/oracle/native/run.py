@@ -8,7 +8,7 @@
 # as docs/slice.md says.
 # The game copy must be a throwaway one: the game writes settings and save games into it.
 # Commands go to <output dir>/cmd.txt (the scenario is copied there; more lines can be appended while it runs),
-# answers to <output dir>/log.txt. Build hook.dll first: build.ps1 in this folder.
+# answers to <output dir>/log.txt. Build hook.dll first: build.py in this folder.
 import argparse
 import ctypes as C
 import ctypes.wintypes as W
@@ -130,13 +130,20 @@ def prepare(source, game, heroes=True):
         for name in files:
             a, b = os.path.join(root, name), os.path.join(game, rel, name)
             if rel.split(os.sep)[0].lower() in ("pak", "movie", "mp3", "font"):
-                os.link(a, b)
+                try:
+                    os.link(a, b)
+                except OSError:  # another drive
+                    shutil.copy2(a, b)
             else:
                 shutil.copy2(a, b)
+    # An unpacked setup keeps templates and settings below __support, an installed game has them in place.
     templates = os.path.join(game, "__support", "save", "save")
-    if heroes:
+    if heroes and os.path.isdir(templates):
         shutil.copytree(templates, os.path.join(game, "save"), dirs_exist_ok=True)
-    with open(os.path.join(game, "__support", "app", "Settings.cfg"), encoding="latin-1") as f:
+    settings = os.path.join(game, "__support", "app", "Settings.cfg")
+    if not os.path.isfile(settings):
+        settings = os.path.join(game, "Settings.cfg")
+    with open(settings, encoding="latin-1") as f:
         text = f.read()
     for key, value in (("FULLSCREEN", 0), ("SOUND", 0), ("SHOWMOVIE", 0)):
         text = re.sub(r"(?m)^%s : .*$" % key, "%s : %d" % (key, value), text)
@@ -174,6 +181,8 @@ def main():
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(file, target)
     dll = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hook.dll")
+    if not os.path.isfile(dll):  # the game would run its whole time without a hook
+        sys.exit("hook.dll is missing: run tools/oracle/native/build.py first")
     os.makedirs(out, exist_ok=True)
     cmd_file = os.path.join(out, "cmd.txt")
     if args.scenario:

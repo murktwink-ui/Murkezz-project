@@ -311,6 +311,11 @@ bool HeroArts::run_dwarf(double u, bool end) {
             }
             return true;
         case 1085:  // Flammenwerfer: bei 0,35 der Bewegung brennt, was nahe der Linie von 300 vor ihm steht
+            if (a.next_point == 0 && u >= a.points[0]) {  // the flames 1016 come first (0x516BF9)
+                a.next_point = 1;
+                sound(2113, h.x, h.y, h.floor);  // DWARF_FLAMMENWERFER (0x7B3870)
+                gun_shot(GunShot::Kind::Flame, h.x, h.y, h.floor);
+            }
             if (!a.acted && u >= 0.35) {
                 a.acted = true;
                 start_regen();
@@ -325,7 +330,6 @@ bool HeroArts::run_dwarf(double u, bool end) {
                     if (segment_distance(cr->x, cr->y, h.x, h.y, ex, ey) <= 50.0 + s_.types().get(cr->type).hit_size)
                         add_dot(id, seconds, damage);
                 }
-                burst(ex, ey, h.floor, 0xffff6020u, 80, 0.8);
             }
             return true;
         case 1086:  // Mörser: die Granate schlägt 0,775 s nach dem Wurf mit P und F im Umkreis 150 ein
@@ -395,9 +399,11 @@ bool HeroArts::run_dwarf(double u, bool end) {
                     sure_strike(id, damage);
                     const CreatureRecord* rec = s_.data().creatures.find(uint32_t(cr->type));
                     if (rec && !(rec->flags & CreatureRecord::kBig)) knock(id, 100.0, L, false);
-                    burst(cr->x, cr->y, cr->floor, 0xffffe0a0u, 30, 0.3);
+                    GunShot& hit = gun_shot(GunShot::Kind::Hit, cr->x, cr->y, h.floor);  // 0x517A10
+                    hit.creature = id;
+                    hit.toward_x = ex - cr->x;
+                    hit.toward_y = ey - cr->y;
                 }
-                burst(ex, ey, h.floor, 0xffffe0a0u, 20, 0.3);
             }
             return true;
         }
@@ -416,6 +422,7 @@ bool HeroArts::run_dwarf(double u, bool end) {
                 for (const Creature& cr : s_.population().creatures())
                     if (cr.follows()) weaken(cr.id, 1089, e.attack * 0.5, e.until - now_);
                 start_regen();
+                sound(2105, h.x, h.y, h.floor);  // DWARF_KRIEGSSCHREI (0x7B8300)
                 burst(h.x, h.y, h.floor, 0xffffc040u, 70, 0.8);
             }
             return true;
@@ -494,6 +501,7 @@ void HeroArts::tick_dwarf() {
             mine.color = 0xffa0a060u;
             std::copy(std::begin(damage), std::end(damage), std::begin(mine.damage));
             areas_.push_back(mine);
+            sound(2110, h.x, h.y, h.floor);  // DWARF_TELLERMINE_LEGEN, the mine's sign 1154 (0x7BA610)
         }
         it = later_.erase(it);
     }

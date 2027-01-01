@@ -4,14 +4,16 @@
 //   # Kommentar (auch ";")
 //   schlüssel = wert
 // Eine Zeile je Schlüssel, Leerzeichen um "=" egal, unbekannte Schlüssel und kaputte Werte werden
-// übergangen (der Vorgabewert bleibt). Geschrieben wird immer die ganze Datei in fester Reihenfolge.
+// übergangen (der Vorgabewert bleibt).
+// Reading and writing go through re::IniFile (anvil re/ini.h): of two equal keys the last one counts, keys compare with
+// case, and saving changes the values only: comments, unknown keys and the order stay.
 //
 // Schlüssel (alle optional):
 //   resolution   = 1280x720            Größe des Fensters bzw. des exklusiven Vollbildmodus
 //   window       = windowed|borderless|exclusive
 //   vsync        = 1|0
 //   ui_scale     = auto|<faktor>       Höchstfaktor der Oberfläche (make_ui_scale max_scale), auto = einpassen; Vorgabe
-//   1,5 ui_integer   = 0|1                 Faktor ganzzahlig runden (scharfe Pixel, Grenzen in gfx/viewport.cpp)
+//   integer_scale = 0|1                 Faktor ganzzahlig runden (scharfe Pixel, Grenzen in gfx/viewport.cpp)
 //   music_volume = 0..100
 //   original_mode = 0|1                Original-Modus (Vorgabe 0)
 //   skip_intro   = 1|0                 Intro-Filme überspringen (Vorgabe 1); im Original-Modus (-original) ohne Wirkung
@@ -30,6 +32,9 @@
 //                                     dann nur "Direkt verbinden". Option -master geht vor.
 //   player_name  = Name               Name im Mehrspieler (leer: Vorgabename der Klasse)
 //   net_port     = 26180              UDP-Port, auf dem ein Host Spieler annimmt
+//   match_report = 0|1                the host sends an anonymous report after a network game (net/match_reporter.h),
+//                                     default 0. Option -matchreport turns it on for one start
+//   cheats = 0|1                    lets the player open the Cheats tab of the in-game menu (default 0)
 //   export_original_saves = 1|0       neben jedem Spielstand einer aus einem Stand des Originals geladenen Sitzung
 //   einen
 //                                     im Format des Originals schreiben (save\original\GAMEnn.PAK, Vorgabe 1)
@@ -63,6 +68,8 @@
 //   shared_chest = 1|0                gemeinsame Truhe aller Helden (Datei shared_chest.rsc neben der sacred.ini, im
 //                                     internen Menü Reiter Spiel "Gemeinsame Truhe öffnen"; Vorgabe 1); im
 //                                     Original-Modus, unter dem Autopiloten und als Gast im Mehrspieler ohne Wirkung
+//   performance_display = off|small|detailed  frames per second and latency over the picture (Ctrl+F11 switches)
+//   performance_corner  = top_left|top_right|bottom_left|bottom_right (default top_right)
 //   menu_key     = F10               Taste des internen Menüs im Spiel (ui/internal_menu.h): Name wie in
 //                                     ui/key_names.h, erlaubt sind F1 bis F7, F10 bis F12, Insert, Delete, Home, End,
 //                                     Pause, ScrollLock, Backquote; Option -menukey geht vor
@@ -71,6 +78,8 @@
 #include <vector>
 
 #include "gfx/types.h"
+#include "re/ini.h"
+#include "re/perf.h"
 #include "rules/loot_filter.h"
 #include "ui/key_binds.h"
 
@@ -110,6 +119,9 @@ struct GameOptions {
 // Zeigt das Original die Zeile "Gewaltdarstellung"? Nur, wenn seine Settings.cfg VIOLENCE nennt und nicht als 2
 // (0x81A180). settings_cfg ist deren Inhalt.
 bool original_shows_violence(const std::string& settings_cfg);
+// Has the original's Settings.cfg a COMPAT_VIDEO value? Then it stretches its films over the whole screen, without one
+// it draws them shifted up (video/movie_screen.h, FilmPlacement).
+bool original_compat_video(const std::string& settings_cfg);
 
 struct UiSettings {
     GameOptions opt;
@@ -129,6 +141,8 @@ struct UiSettings {
         "games.devnetik.de:26181";  // Master-Server im Container (games.devnetik.de); leer: keiner
     std::string player_name;
     int net_port = 26180;
+    bool match_report = false;  // anonymous report after a hosted game, only with the consent of the player
+    bool cheats = false;        // unlocks the Cheats tab of the in-game menu
     bool export_original_saves = true;
     bool waypoint_map =
         false;            // Teleportersteine: Ziel auf der Weltkarte wählen statt in der Liste (nie im Original-Modus)
@@ -154,6 +168,9 @@ struct UiSettings {
     // Schadensanzeige (app/stats_play.h, Karte 3345); gilt nie im Original-Modus
     bool damage_meter = false;
     bool minimap = false;  // Minikarte (hud/overview_map.h, Karte 3350); gilt nie im Original-Modus
+    // Frame rate and latency over the picture (anvil re/perf.h), also in original mode: a tool, not part of the game.
+    re::perf::Level performance_display = re::perf::kDefaultLevel;
+    re::perf::Corner performance_corner = re::perf::kDefaultCorner;
 
     DisplaySettings display() const {
         DisplaySettings d;
@@ -167,23 +184,27 @@ struct UiSettings {
         return width == o.width && height == o.height && mode == o.mode && vsync == o.vsync && ui_scale == o.ui_scale &&
                ui_integer == o.ui_integer && music_volume == o.music_volume && skip_intro == o.skip_intro &&
                original_mode == o.original_mode && renderer == o.renderer && master_server == o.master_server &&
-               player_name == o.player_name && net_port == o.net_port &&
-               export_original_saves == o.export_original_saves && waypoint_map == o.waypoint_map &&
-               menu_key == o.menu_key && modern_autosave == o.modern_autosave &&
+               player_name == o.player_name && net_port == o.net_port && match_report == o.match_report &&
+               cheats == o.cheats && export_original_saves == o.export_original_saves &&
+               waypoint_map == o.waypoint_map && menu_key == o.menu_key && modern_autosave == o.modern_autosave &&
                autosave_minutes == o.autosave_minutes && autosave_slots == o.autosave_slots &&
                autosave_wait_combat == o.autosave_wait_combat && compare_tooltip == o.compare_tooltip &&
                loot == o.loot && loot_key == o.loot_key && achievements == o.achievements &&
                shared_chest == o.shared_chest && damage_meter == o.damage_meter && minimap == o.minimap &&
-               keys == o.keys && quick_cast == o.quick_cast && opt == o.opt;
+               keys == o.keys && quick_cast == o.quick_cast && opt == o.opt &&
+               performance_display == o.performance_display && performance_corner == o.performance_corner;
     }
     bool operator!=(const UiSettings& o) const { return !(*this == o); }
 };
 
-// Die Zeilen "schlüssel = wert" eines Textes der Reihe nach (Kommentare und Zeilen ohne "=" entfallen).
-std::vector<std::pair<std::string, std::string>> settings_lines(const std::string& text);
+// Every key of the file with the text of its value in s, in the order of a new file.
+std::vector<std::pair<std::string, std::string>> settings_values(const UiSettings& s);
+// A text of the file as the engine sees it: every key in section "". settings_ini_text gives the text back.
+re::IniFile settings_ini(const std::string& text);
+std::string settings_ini_text(const re::IniFile& ini);
 
-// Text der Datei.
-std::string format_settings(const UiSettings& s);
+// The text of the file with the values of s. existing keeps what is not a value of s; empty gives a new file.
+std::string format_settings(const UiSettings& s, const std::string& existing = std::string());
 // Liest einen Text über die Werte in base (fehlende Schlüssel behalten ihren Wert).
 UiSettings parse_settings(const std::string& text, const UiSettings& base = UiSettings());
 
@@ -192,7 +213,20 @@ bool load_settings(const std::string& path, UiSettings* out);
 // false, wenn nicht geschrieben werden konnte.
 bool save_settings(const std::string& path, const UiSettings& s);
 
-// <Verzeichnis der Exe>\sacred.ini
+// What tells an unattended run apart (handbook 10).
+struct RunSwitches {
+    bool autopilot = false;  // also the showcase
+    bool shot = false, quit = false, background = false;
+    bool script = false;
+    bool script_input = false;  // a person plays on beside the script (-script-input: try spots)
+    bool ini_given = false;     // -ini names the file, so the run uses it
+};
+
+// Is the settings file read and written? Unattended runs keep the defaults, so that a picture or a test does not
+// depend on what somebody last set in the options.
+bool settings_file_used(const RunSwitches& run);
+
+// sacred.ini in program_directory(), in the user folder if that is read only (core/folders.h)
 std::string default_settings_path();
 
 const char* window_mode_key(WindowMode m);

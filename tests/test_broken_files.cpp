@@ -19,12 +19,10 @@
 #include "assets/pak.h"
 #include "assets/texture.h"
 #include "audio/mp3.h"
-#include "audio/sound_pak.h"
 #include "audio/wave.h"
 #include "check.h"
 #include "core/file.h"
 #include "core/image_file.h"
-#include "core/inflate.h"
 #include "game/sector_store.h"
 #include "gamedata/bin_tables.h"
 #include "gamedata/creatures.h"
@@ -32,6 +30,7 @@
 #include "gamedata/items.h"
 #include "gamedata/motions.h"
 #include "gamedata/original_save.h"
+#include "gamedata/sound_pak.h"
 #include "gamedata/sound_profiles.h"
 #include "gamedata/text.h"
 #include "gamedata/triggers.h"
@@ -43,6 +42,7 @@
 #include "mods/mod_set.h"
 #include "net/protocol.h"
 #include "original_save_fixture.h"
+#include "re/inflate.h"
 #include "script/assembler.h"
 #include "script/defpos.h"
 #include "script/disasm.h"
@@ -65,7 +65,7 @@ public:
     TempFile(const char* name, const Bytes& bytes) : path_(path_join(temp_directory(), name)) {
         write_file(path_, bytes);
     }
-    ~TempFile() { remove_file(path_); }
+    ~TempFile() { re::remove_file(path_); }
     TempFile(const TempFile&) = delete;
     TempFile& operator=(const TempFile&) = delete;
     TempFile(TempFile&&) = delete;
@@ -169,7 +169,7 @@ void parse_table(const Bytes& b) {
 
 const std::vector<Reader>& readers() {
     static const std::vector<Reader> list = {
-        {"deflate", "\x78\x9c", [](const Bytes& b) { zlib_decompress(view(b)); }},
+        {"deflate", "\x78\x9c", [](const Bytes& b) { re::zlib_decompress(view(b)); }},
         {"tga", "", [](const Bytes& b) { decode_tga(view(b)); }},
         {"png", "\x89PNG\r\n\x1a\n", [](const Bytes& b) { decode_png(view(b)); }},
         {"bmp", "BM", [](const Bytes& b) { decode_bmp(view(b)); }},
@@ -444,7 +444,7 @@ SACRED_TEST(broken_changed_made_up_files) {
 
 SACRED_TEST(broken_deflate_size) {
     const Bytes stream = zlib_stream(Bytes(100, 7));
-    const Bytes out = zlib_decompress(view(stream), 0xfffffff0u);
+    const Bytes out = re::zlib_decompress(view(stream), 0xfffffff0u);
     check(out.size() == 100 && out.capacity() < 0x100000, "a size the stream cannot reach is not allocated");
 }
 

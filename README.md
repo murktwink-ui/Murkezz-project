@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/banner.jpg" alt="Sacred Gold, open-source engine written in C++" width="100%">
+<img src="docs/images/banner.jpg" alt="Sacred Gold, unofficial fan-made engine written in C++" width="100%">
 
 # re-sacredgold
 
@@ -9,25 +9,37 @@
 <!-- links:end -->
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) [![Listed on Decomp Buddy](https://decompbuddy.com/badge.svg)](https://decompbuddy.com/games/sacred-gold-re-sacredgold-pc-windows) [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/3491-sacred-gold/)
 
-**An open-source engine for Sacred Gold (2005), written from scratch in C++.**
+**An unofficial fan-made engine for Sacred Gold (2005), open source and written from scratch in C++.**
+
+Built by fans of the game, with no connection to the original developers or publishers.
 
 Eight heroes, the land of Ancaria and an underworld below it.<br>
 Bring your own copy of the game, the engine does the rest.
 
-**[Download](https://github.com/maluramichael/re-sacredgold/releases/latest)** · [Manual](docs/manual.md) · [Help test](docs/testing.md) · [Build it](docs/building.md) · [Progress](docs/progress.md)
+**[Download](https://github.com/maluramichael/re-sacredgold/releases/latest)** · [Manual](docs/manual.md) · [Help test](docs/testing.md) · [Build it](docs/building.md) · [Progress](docs/progress.md) · [Roadmap](https://github.com/maluramichael/re-games) · [All our games](https://games.devnetik.de)
 
 </div>
 
-## Testers wanted
+> [!NOTE]
+> **This is an unofficial fan project.** It is not affiliated with or endorsed by the original developers or publishers. All game names and trademarks belong to their owners.
+>
+> The engine is new C++ code, written from scratch. This repository contains no game files: the engine reads your own copy of the game.
 
-Do you remember how Sacred felt? Play an hour next to the original and tell us what is off: the weight of a fight, walking speed, health and damage, combat arts, quests, or the texts and speech in your language. You need your copy of the game, no code. [How to help with testing](docs/testing.md)
+> [!WARNING]
+> **Brand new and barely tested.** We are pushing hard to get this playable, so expect bugs, crashes and things that feel wrong.
+>
+> **How far can you play?** With the Seraphim to the credits of the main quest, proven by an automated run with mouse and keys. Other classes and the Underworld campaign are less tested.
+>
+> **Testers and helpers wanted.** Do you remember how Sacred felt? Play an hour next to the original and tell us what is off: the weight of a fight, walking speed, health and damage, combat arts, quests, or the texts and speech in your language. You need your copy of the game, no code. [How to help with testing](docs/testing.md), or come and say hi on [Discord](https://malura.de/go/discord?ref=re-sacredgold).
 
 ## What you get
 
 - **The original game from your own copy**: both campaigns, all eight classes, the world, quests, combat, loot, traders, horses and the smith. No code of the original program and none of its libraries.
 - **Saves of the original load**, with the hero, the quests and the state of the world.
 - **Modern screens**: any resolution up to 4K and 21:9, window, borderless or full screen, Alt+Enter at any time.
+- **Performance display**: frame rate and latency in a corner, off by default, Ctrl+F11 switches between small, detailed and off.
 - **Extras that stay out of the way**: auto-save, loot filter, item comparison, achievements and a shared chest, all off in original mode.
+- **Linux on the graphics card**: OpenGL 3.3. In the start area at 1920x1080 it drew 100 to 230 pictures per second on a GeForce RTX 3090, the CPU renderer 6 ([how it was measured](docs/building.md#linux): in WSL, with a hidden window).
 - **Multiplayer** between copies of this engine, up to 16 players.
 - **Mods**: replace textures, models, sounds, texts, table values and script functions, or add logic in Lua.
 - **A launcher** with a control for every setting. No admin rights needed.
@@ -35,14 +47,30 @@ Do you remember how Sacred felt? Play an hour next to the original and tell us w
 ## Status
 
 <!-- status:start -->
-**Features: 103 of 103 (100 %). Script records with an effect: 2,203,278 of 2,203,278 (100 %). Script command types: 113 of 113.** Data 15/15, Graphics 20/20, Controls 3/3, Game 17/17, Rules 13/13, Interface 14/14, Sound 4/4, Movies 2/2, Extras 7/7, Multiplayer 8/8. As of 2026-12-23 19:47, details in [docs/progress.md](docs/progress.md).
+**104 of 104 known features tested.** As of 30 Dec 2026, details in [docs/progress.md](docs/progress.md).
 
-The autopilot gets to step S10 of the plan (docs/plan.md, S0 to S10) in one run from program start, with player input only ([how](docs/durchspielen.md)).
-
-![Progress](docs/progress.svg)
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/progress-dark.svg">
+<img src="docs/progress.svg" alt="104 of 104 known features tested" width="100%">
+</picture>
+</p>
 <!-- status:end -->
 
-The features the chart counts are built, but nobody has played the whole game through by hand yet. [Release 0.19.0](https://github.com/maluramichael/re-sacredgold/releases/latest) has the Ancaria main quest proven up to the rebel camp in act III; the development version reaches the credits with the Seraphim in an automated run. Other classes and the Underworld campaign are barely tested, and no Windows XP machine has tried it.
+Take these numbers with a grain of salt. "Known" is our own list of what the game can do, and we have surely missed things. "Tested" means an automated test passes, not that it feels like the original. Found something that is not on the list? Tell us.
+
+Still missing: nobody has played the whole game through by hand yet, and no Windows XP machine has tried it.
+
+## Your ideas wanted
+
+This is our own engine, so we can build whatever we want. Tell us what you would love to see, on [Discord](https://malura.de/go/discord?ref=re-sacredgold) or as an [issue](https://github.com/maluramichael/re-sacredgold/issues/new/choose). No idea is too weird.
+
+The goal: as close to the original as we can get, with cool extras you can switch on if you like, and everything open to extend. What we are aiming for:
+
+- **Mods**: change and extend the game without touching the engine.
+- **Modern systems**: today's screens, controls and hardware.
+- **Quality of life**: the small things you always missed back then.
+- **Runs everywhere**: from Windows XP up to current Windows, plus Linux (OpenGL 3.3) and macOS.
 
 ## Screenshots
 
@@ -75,7 +103,12 @@ The pictures are from the engine and its launcher and show data of the original 
 2. Run it and point it to your installed Sacred Gold, patch level 2.28 (the digital release is the tested one).
 3. Start re-sacredgold and press Play.
 
-It is made for Windows XP and later. Windows SmartScreen may warn about the unsigned file: "More info", then "Run anyway". macOS and Linux are built from source. Everything else is in the [manual](docs/manual.md).
+- **Windows:** made for Windows XP and later, 64 bit Windows 10 and 11 work. Windows SmartScreen may warn about the unsigned file: "More info", then "Run anyway".
+- **Linux and macOS:** engine and launcher run natively, built from source ([Linux](docs/building.md#linux), [macOS](docs/building.md#macos)). There is no download for them and the setup is Windows only.
+- **Editions:** the GOG release 2.28 is tested. Other editions start with a warning, the German retail folder (texts under `scripts/de/`) is accepted ([details](docs/editions.md)).
+- **Something wrong?** [Open an issue](https://github.com/maluramichael/re-sacredgold/issues/new/choose) or tell us on [Discord](https://malura.de/go/discord?ref=re-sacredgold), and attach `sacred.log` from the folder of the program (macOS app: the game folder; read-only program folder: `%APPDATA%\re-sacredgold`): it names version, system and edition.
+
+Everything else is in the [manual](docs/manual.md).
 
 ## Documentation
 
@@ -101,6 +134,10 @@ AI tools are welcome, for code, texts and research. The same rules hold as witho
 <td align="center"><a href="docs/testing.md"><b>You?</b></a><br><sub>testing, code,<br>translation</sub></td>
 </tr>
 </table>
+
+## More games
+
+Sacred Gold is one of the classics we write fan engines for. You can find all of them on [games.devnetik.de](https://games.devnetik.de). The [roadmap](https://github.com/maluramichael/re-games) shows what works in which game and what is planned.
 
 ## Legal
 
