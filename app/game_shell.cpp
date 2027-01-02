@@ -32,7 +32,6 @@
 #include "core/background.h"
 #include "core/file.h"
 #include "core/frame_pacer.h"
-#include "core/frame_timer.h"
 #include "core/image.h"
 #include "core/log.h"
 #include "display.h"
@@ -208,7 +207,6 @@ private:
     void apply_start_wear();
     void save_shots(const Image& capture);
     void performance_key();  // Ctrl+F11
-    void frame_timer_key();  // F12
 
     const Options& opt_;
     const Vfs& vfs_;
@@ -402,7 +400,6 @@ ScriptParts GameShell::script_parts() {
 }
 
 void GameShell::open_window() {
-    FrameTimer::enable(arg_flag("-frame-timer"));
     ini_ = arg_value("-ini") ? arg_value("-ini") : default_settings_path();
     const bool have_ini = settings_file_allowed() && load_settings(ini_, &settings_);
     log_line("Sitzung: Einstellungen %s (%s)", ini_.c_str(), have_ini ? "gelesen" : "Vorgabe");
@@ -1352,17 +1349,14 @@ void GameShell::draw_game(const UiInput& in, const GameFrame& gf) {
     game::GameSession& s = *session_;
     std::vector<scene::SceneObject> objects;
     const Clock tc;
+    actor_models_->begin_frame(cache_time_);
+    lookup_->trim(kTextureCacheBytes);
+    item_pictures_->trim(*r_, kItemPictureBytes);
     const scene::GunFx::Art gun_art{*r_, view_, *pages_, *lookup_};
-    {
-        FramePhase phase(FrameTimer::Phase::Collect);
-        actor_models_->begin_frame(cache_time_);
-        lookup_->trim(kTextureCacheBytes);
-        item_pictures_->trim(*r_, kItemPictureBytes);
-        effects_.add_craters(gun_art, objects);  // before the figures
-        actors_->collect(view_, cache_time_, objects);
-        net_->game_frame(s, now_, cache_time_, gf.dt, view_, objects);
-        scene_->pump(view_);
-    }
+    effects_.add_craters(gun_art, objects);  // before the figures
+    actors_->collect(view_, cache_time_, objects);
+    net_->game_frame(s, now_, cache_time_, gf.dt, view_, objects);
+    scene_->pump(view_);
     performance_.add_collect(tc.seconds() * 1000.0);
     const bool want_picture = saves_.picture().wants(now_);
     if (want_picture) r_->set_raster(true);
@@ -1407,7 +1401,6 @@ void GameShell::draw_game(const UiInput& in, const GameFrame& gf) {
     if (s.has_character()) draw_game_cursor(in);
     draw_overlay(in);
     present_game(want_picture);
-    FrameTimer::frame();
 }
 
 // Nacht und Verliesdunkel mit den Lichtquellen: einmal über die fertige Welt; alles Spätere (Namen, Schadenszahlen,
@@ -1415,21 +1408,15 @@ void GameShell::draw_game(const UiInput& in, const GameFrame& gf) {
 void GameShell::draw_world(const scene::GunFx::Art& gun_art, std::vector<scene::SceneObject>& objects,
                            double day_minutes) {
     const Clock tr;
-    {
-        FramePhase phase(FrameTimer::Phase::Ground);
-        scene_->render(view_, game_time_, objects);
-    }
+    scene_->render(view_, game_time_, objects);
     const int minute_of_day = int(day_minutes) % game::kMinutesPerDay;
-    {
-        FramePhase phase(FrameTimer::Phase::Effects);
-        effects_.draw_before_light(gun_art, minute_of_day);
-        std::vector<scene::LightSource> lights = scene_->lights();
-        effects_.add_lights(lights);
-        const scene::WorldLight light = scene::world_light(view_, *session_, lights, minute_of_day);
-        scene::draw_world_light(*r_, view_, light);
-        effects_.draw_after_light({*r_, *actor_models_, view_, cache_time_, *pages_, *lookup_}, light, minute_of_day,
-                                  game_time_);
-    }
+    effects_.draw_before_light(gun_art, minute_of_day);
+    std::vector<scene::LightSource> lights = scene_->lights();
+    effects_.add_lights(lights);
+    const scene::WorldLight light = scene::world_light(view_, *session_, lights, minute_of_day);
+    scene::draw_world_light(*r_, view_, light);
+    effects_.draw_after_light({*r_, *actor_models_, view_, cache_time_, *pages_, *lookup_}, light, minute_of_day,
+                              game_time_);
     performance_.add_render(tr.seconds() * 1000.0);
 }
 
@@ -1524,10 +1511,7 @@ void GameShell::draw_game_cursor(const UiInput& in) {
 void GameShell::present_game(bool want_picture) {
     Image capture;
     const Clock tp;
-    {
-        FramePhase phase_present(FrameTimer::Phase::Present);
-        r_->end_frame(shots_.empty() && !want_picture && !rec_due_ ? nullptr : &capture);
-    }
+    r_->end_frame(shots_.empty() && !want_picture && !rec_due_ ? nullptr : &capture);
     if (want_picture) saves_.picture().take(now_, capture);
     performance_.add_present(tp.seconds() * 1000.0);
     if (!shots_.empty() && !capture.empty()) {
@@ -1638,12 +1622,6 @@ void GameShell::open_autopilot() {
     saves_.set_dir(pilot_->save_dir());
 }
 
-void GameShell::frame_timer_key() {
-    if (!keys_.edge(*window_, VK_F12)) return;
-    FrameTimer::enable(!FrameTimer::enabled());
-    log_line("Bildphasen-Messung: %s", FrameTimer::enabled() ? "an" : "aus");
-}
-
 void GameShell::performance_key() {
     if (!performance_.key(*window_)) return;
     keys_.edge(*window_, re::perf::kKey);  // used up: whatever else is bound to F11 sees no press
@@ -1688,7 +1666,6 @@ int GameShell::run() {
         take_script_frame(now, flow_ms, st);
         const bool manual = this->manual();
         if (manual) performance_key();
-        if (manual) frame_timer_key();
         const FrameInput frame = input_.read({*window_, *r_, sf_, manual}, keys_, dt);
         shift_ = frame.shift;
         ctrl_ = frame.ctrl;

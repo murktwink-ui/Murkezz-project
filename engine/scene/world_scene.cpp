@@ -3,9 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <numeric>
 
-#include "core/frame_timer.h"
 #include "scene/streamer.h"
 
 namespace sacred::scene {
@@ -474,7 +472,6 @@ void WorldScene::draw_entry(const Entry& e, const std::vector<SceneObject>& obje
         case 0x40: {
             const SceneObject& o = objects[size_t(e.object_index)];
             if (o.draw) {
-                FramePhase phase(FrameTimer::Phase::Actors);
                 o.draw(r_);
                 // Das Objekt stellt Filter und Alphatest selbst; danach wieder bekannt setzen.
                 r_.set_filter(filter_);
@@ -519,17 +516,6 @@ void WorldScene::render(const game::View& v, double time_s, const std::vector<Sc
     const Range g = range_for(v, prefetch_margin * v.width / zoom_, prefetch_margin * v.height / zoom_);
     std::vector<CellRef> floor_cells, liquid_cells;
     std::vector<Entry> lists[5], under_liquid;
-    // Zellketten laufen in d und k von klein nach groß: die Objekte einmal sortieren und im Vorbeigehen
-    // einhängen, statt für jede Zelle die ganze Liste zu durchsuchen.
-    std::vector<int> object_order(objects.size());
-    std::iota(object_order.begin(), object_order.end(), 0);
-    std::sort(object_order.begin(), object_order.end(), [&objects](int a, int b) {
-        const int da = objects[size_t(a)].cx + objects[size_t(a)].cy;
-        const int db = objects[size_t(b)].cx + objects[size_t(b)].cy;
-        return da != db ? da < db
-                        : objects[size_t(a)].cx - objects[size_t(a)].cy < objects[size_t(b)].cx - objects[size_t(b)].cy;
-    });
-    size_t next_object = 0;
     const bool objects_on = draw_statics;
     for (int d = g.d_lo; d <= g.d_hi; ++d) {
         const bool row_ground = d >= g.gd0 && d <= g.gd1, row_obj = objects_on && d >= g.od0 && d <= g.od1;
@@ -572,16 +558,8 @@ void WorldScene::render(const game::View& v, double time_s, const std::vector<Sc
                     lists[list].push_back({&s, &type, kind, -1});
             }
             // Bewegliche Objekte der Zelle nach ihren Statics in Liste 3 (docs/re/drawing.md "The models").
-            while (next_object < object_order.size()) {
-                const SceneObject& o = objects[size_t(object_order[next_object])];
-                const int od = o.cx + o.cy, ok = o.cx - o.cy;
-                if (od < d || (od == d && ok < k)) {
-                    ++next_object;
-                    continue;
-                }
-                if (od > d || (od == d && ok > k)) break;
-                lists[3].push_back({nullptr, nullptr, 0x40, object_order[next_object++]});
-            }
+            for (size_t o = 0; o < objects.size(); ++o)
+                if (objects[o].cx == cx && objects[o].cy == cy) lists[3].push_back({nullptr, nullptr, 0x40, int(o)});
         }
     }
     stats_.list_counts[1] = int(lists[1].size());
