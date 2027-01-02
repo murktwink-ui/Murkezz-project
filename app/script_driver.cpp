@@ -9,6 +9,7 @@
 #include "core/file.h"
 #include "core/log.h"
 #include "flow/soundtrack.h"
+#include "game/zoom.h"
 #include "gfx/renderer.h"
 #include "hud/horse_window.h"
 #include "hud/hud.h"
@@ -96,7 +97,7 @@ void ScriptDriver::run_command(const ScriptStep& st) {
             parts_.follow = true;
             break;
         case ScriptStep::Kind::Zoom:
-            parts_.view.zoom = (std::max)(0.25, st.v[0]);
+            parts_.zoom.set((std::max)(0.25, st.v[0]));  // immediate, like the old direct assignment
             break;
         case ScriptStep::Kind::Say:
             parts_.net->say(st.text);

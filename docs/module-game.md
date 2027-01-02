@@ -182,7 +182,7 @@ Noch abweichend: wir prüfen den Punkt gegen die angehobene Raute im Bild, das O
 
 ## Auflösungsmodus
 
-Die Welt wird in voller Ausgabeauflösung gerastert; ein größeres Bild zeigt mehr Welt bei festem Maßstab wie das Original bei 1024 x 768. Vorgabezoom ganzzahlig, damit der Punktfilter scharf bleibt: `max(1, ⌊Höhe / 1000⌋)`, also 1 bis 1440p und 2 bei 2160p (4K zeigt dann so viel Welt wie 1080p, statt winzig). Mausrad und Bild auf/ab ändern den Zoom stufenlos (0,25 bis 4), `0` stellt zurück, `-zoom z` setzt ihn fest. Eigene Festlegung nach dem Plan in `docs/module-gfx.md`.
+Die Welt wird in voller Ausgabeauflösung gerastert; ein größeres Bild zeigt mehr Welt bei festem Maßstab wie das Original bei 1024 x 768. Vorgabezoom ganzzahlig, damit der Punktfilter scharf bleibt: `max(1, ⌊Höhe / 1000⌋)`, also 1 bis 1440p und 2 bei 2160p (4K zeigt dann so viel Welt wie 1080p, statt winzig). Mausrad und Bild auf/ab ändern den Zoom stufenlos (0,25 bis 4), `0` stellt zurück, `-zoom z` setzt ihn fest. Im Spiel gilt dieselbe `game::ZoomControl` wie in der Prüfansicht; mit `smooth_zoom = 1` (Vorgabe, im Original-Modus aus) gleitet der Zoom weich zum Ziel, mit `0` springt er. Eigene Festlegung nach dem Plan in `docs/module-gfx.md`.
 
 ## Leistung
 

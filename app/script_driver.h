@@ -28,6 +28,9 @@ class Soundtrack;
 namespace hud {
 class QuestBookWindow;
 }
+namespace game {
+class ZoomControl;
+}
 namespace interact {
 class Interaction;
 }
@@ -47,7 +50,8 @@ struct ScriptParts {
     WorldEffects& effects;
     flow::Soundtrack& soundtrack;
     game::View& view;
-    bool& follow;  // the camera follows the hero
+    game::ZoomControl& zoom;  // the "zoom" step drives the same controller as the wheel
+    bool& follow;             // the camera follows the hero
     std::function<void(int)> begin_load;
     std::function<void(const game::CellPos&)> teleport;
 };

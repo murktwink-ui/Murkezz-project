@@ -123,6 +123,8 @@ void add_picture_entries(std::vector<Entry>& v) {
     v.push_back(scale);
     for (const Entry& e : re::perf::menu_entries(kTabPicture, "")) v.push_back(e);
     v.push_back(ini_toggle("vsync", kTabPicture, 1));
+    v.push_back(ini_number("fps_limit", kTabPicture, 60, {0, 240, 10}));
+    v.push_back(ini_toggle("smooth_zoom", kTabPicture, 1));
     v.push_back(ini_number("detail_level", kTabPicture, 2, {0, 2, 1}));
     v.push_back(ini_toggle("fsaa", kTabPicture, 0));
     v.push_back(ini_number("map_alpha", kTabPicture, 127, {0, 254, 10}));
@@ -212,6 +214,8 @@ constexpr Text kLabels[] = {
     {re::settings::kWindowValues[2], "Fullscreen", "Exklusives Vollbild"},
     {re::settings::kSkipIntroKey, "Skip intro movies", "Intro-Filme überspringen"},
     {"vsync", "Vertical sync", "Vertikale Synchronisation"},
+    {"fps_limit", "Frame rate limit (0 = unlimited)", "Bildratenbegrenzung (0 = unbegrenzt)"},
+    {"smooth_zoom", "Smooth zoom", "Weicher Zoom"},
     {"detail_level", "Detail level", "Detailstufe"},
     {"fsaa", "Smooth edges (FSAA)", "Kantenglättung (FSAA)"},
     {"map_alpha", "Map opacity", "Deckkraft der Karte"},
@@ -304,6 +308,10 @@ constexpr Text kHints[] = {
      "Aus dem Hauptmenü entsteht in jedem Fall ein neuer Held."},
     {"pickup_auto", "0 everything, 1 gold and unique items, 2 gold only.",
      "0 alles, 1 Gold und Einzigartiges, 2 Gold."},
+    {"fps_limit", "Only when vertical sync is off: 0 to 240, 0 leaves the frame rate free.",
+     "Nur bei ausgeschalteter vertikaler Synchronisation: 0 bis 240, 0 lässt die Bildrate frei."},
+    {"smooth_zoom", "Mouse wheel and PageUp/PageDown glide to the new scale; off in original mode.",
+     "Mausrad und Bild auf/ab gleiten zum neuen Maßstab; im Original-Modus aus."},
     {"detail_level", "0 low, 1 medium, 2 high.", "0 niedrig, 1 mittel, 2 hoch."},
     {"screen_quake", "Heavy landings, explosions and the steps of big demons shake the picture.",
      "Schwere Landungen, Explosionen und die Schritte großer Dämonen lassen das Bild beben."},

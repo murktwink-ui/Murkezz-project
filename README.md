@@ -36,7 +36,7 @@ Bring your own copy of the game, the engine does the rest.
 
 - **The original game from your own copy**: both campaigns, all eight classes, the world, quests, combat, loot, traders, horses and the smith. No code of the original program and none of its libraries.
 - **Saves of the original load**, with the hero, the quests and the state of the world.
-- **Modern screens**: any resolution up to 4K and 21:9, window, borderless or full screen, Alt+Enter at any time.
+- **Modern screens**: any resolution up to 4K and 21:9, window, borderless or full screen, Alt+Enter at any time. The camera zooms smoothly with the wheel, and a frame-rate cap keeps the picture steady without VSync.
 - **Performance display**: frame rate and latency in a corner, off by default, Ctrl+F11 switches between small, detailed and off.
 - **Extras that stay out of the way**: auto-save, loot filter, item comparison, achievements and a shared chest, all off in original mode.
 - **Linux on the graphics card**: OpenGL 3.3. In the start area at 1920x1080 it drew 100 to 230 pictures per second on a GeForce RTX 3090, the CPU renderer 6 ([how it was measured](docs/building.md#linux): in WSL, with a hidden window).

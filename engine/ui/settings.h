@@ -12,6 +12,8 @@
 //   resolution   = 1280x720            Größe des Fensters bzw. des exklusiven Vollbildmodus
 //   window       = windowed|borderless|exclusive
 //   vsync        = 1|0
+//   fps_limit    = 60                  Höchstbildrate ohne VSync, 0 = unbegrenzt (Vorgabe 60)
+//   smooth_zoom  = 1|0                 Mausrad und Bild auf/ab gleiten zum neuen Zoom (Vorgabe 1)
 //   ui_scale     = auto|<faktor>       Höchstfaktor der Oberfläche (make_ui_scale max_scale), auto = einpassen; Vorgabe
 //   integer_scale = 0|1                 Faktor ganzzahlig runden (scharfe Pixel, Grenzen in gfx/viewport.cpp)
 //   music_volume = 0..100
@@ -129,6 +131,8 @@ struct UiSettings {
     int height = 720;
     WindowMode mode = WindowMode::Windowed;
     bool vsync = true;
+    int fps_limit = 60;       // frame cap without VSync, 0 = unlimited
+    bool smooth_zoom = true;  // smooth approach to the zoom target, off in original mode
     float ui_scale = 1.5f;  // Höchstfaktor, Vorgabe 1,5 (große Schirme); 0 = automatisch einpassen
     bool ui_integer = false;
     // Prozent. Vorgabe 51 = MUSICVOLUME 64 des Originals (Exe 0x81B226), der Knopf steht wie bei Effekten und Sprache.
@@ -181,7 +185,8 @@ struct UiSettings {
         return d;
     }
     bool operator==(const UiSettings& o) const {
-        return width == o.width && height == o.height && mode == o.mode && vsync == o.vsync && ui_scale == o.ui_scale &&
+        return width == o.width && height == o.height && mode == o.mode && vsync == o.vsync &&
+               fps_limit == o.fps_limit && smooth_zoom == o.smooth_zoom && ui_scale == o.ui_scale &&
                ui_integer == o.ui_integer && music_volume == o.music_volume && skip_intro == o.skip_intro &&
                original_mode == o.original_mode && renderer == o.renderer && master_server == o.master_server &&
                player_name == o.player_name && net_port == o.net_port && match_report == o.match_report &&
