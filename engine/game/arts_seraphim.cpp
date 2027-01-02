@@ -75,7 +75,7 @@ void HeroArts::mark_horizon() {
     for (const auto& f : found) horizon_hit_.push_back(f.second);
 }
 
-bool HeroArts::run_seraphim(double /*u*/, bool end) {
+bool HeroArts::run_seraphim(double /*u*/, bool /*end*/) {
     Action& a = action_;
     if (a.id != kHorizon) return false;
     if (!a.acted) {  // the first tick of the pose: the line is recorded at once

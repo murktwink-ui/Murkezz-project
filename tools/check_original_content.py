@@ -22,6 +22,7 @@ OWN_ARTWORK = {
     "launcher/art/spine.png",
     "launcher/art/title.png",
     "mods-example/beispiel/textures/UI_MAIN_SKY.png",
+    "mods/murkezz-mod/textures/MURKEZZ_BARD_ICONS.PNG",
 }
 PICTURES = {".png", ".jpg", ".jpeg", ".ico", ".bmp", ".gif", ".tga", ".dds"}
 ASSEMBLY = re.compile(rb"\b__asm(?:__)?\b|\b_asm\b|\basm\s*(?:volatile\s*)?[({]")
