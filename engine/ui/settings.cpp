@@ -113,6 +113,7 @@ bool apply_flag_setting(const std::string& key, const std::string& value, UiSett
     if (!parsed) return false;
     const std::pair<const char*, bool UiSettings::*> fields[] = {
         {"vsync", &UiSettings::vsync},
+        {"smooth_zoom", &UiSettings::smooth_zoom},
         {re::settings::kIntegerScaleKey, &UiSettings::ui_integer},
         {"original_mode", &UiSettings::original_mode},
         {"skip_intro", &UiSettings::skip_intro},
@@ -182,6 +183,10 @@ bool apply_display_setting(const std::string& key, const std::string& value, UiS
     }
     if (key == "ui_scale") {
         apply_ui_scale(value, s);
+        return true;
+    }
+    if (key == "fps_limit") {
+        if (parse_int(value, &n) && n >= 0 && n <= 240) s.fps_limit = n;
         return true;
     }
     if (key == "music_volume") {
@@ -305,6 +310,8 @@ std::vector<std::pair<std::string, std::string>> settings_values(const UiSetting
         {re::settings::kHeightKey, std::to_string(s.height)},
         {"window", window_mode_key(s.mode)},
         {"vsync", flag(s.vsync)},
+        {"fps_limit", std::to_string(s.fps_limit)},
+        {"smooth_zoom", flag(s.smooth_zoom)},
         {"ui_scale", scale},
         {re::settings::kIntegerScaleKey, flag(s.ui_integer)},
         {"music_volume", std::to_string(s.music_volume)},

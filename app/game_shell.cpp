@@ -31,6 +31,7 @@
 #include "combat_view.h"
 #include "core/background.h"
 #include "core/file.h"
+#include "core/frame_pacer.h"
 #include "core/image.h"
 #include "core/log.h"
 #include "display.h"
@@ -46,6 +47,7 @@
 #include "game/horses.h"
 #include "game/mod_scripts.h"
 #include "game/session.h"
+#include "game/zoom.h"
 #include "gamedata/gamedata.h"
 #include "gamedata/hero_save.h"
 #include "gamedata/sound_bank.h"
@@ -115,6 +117,7 @@ public:
 private:
     // Aufbau
     void open_window();
+    void update_zoom_base();
     void open_frontend();
     void open_audio();
     // Zustände
@@ -297,7 +300,7 @@ private:
     InteractHover hover_;
     int load_phase_ = 0;
     game::View view_;
-    double zoom_base_ = 1;
+    game::ZoomControl zoom_;
     bool follow_ = true;
     // Zeit des Bildes seit dem Laden (Wasser, Haltedauer) und Alter für den Modell-Cache: beide wachsen mit demselben
     // dt wie die Logik; cache_time_ läuft über Sitzungen weiter, weil die Modelle (actor_models_) sie überleben.
@@ -316,6 +319,7 @@ private:
     std::unique_ptr<AutopilotHost> pilot_;
     double done_at_ = -1;        // Schaufenster: seit wann der Lauf zu Ende ist
     flow::ShowcaseTempo tempo_;  // Schaufenster: Warten und Zeichnen (flow/showcase.h)
+    FramePacer pacer_;           // Bildratenbegrenzung ohne VSync (core/frame_pacer.h)
     void open_autopilot();
     // Ohne Gerät (Bildschirmschoner, Sperrbild, minimiert) fällt das Bild aus, die Fenster werten ihre Klicks aber
     // beim Zeichnen aus: der Autopilot läuft trotzdem durch, Zeichenaufrufe außerhalb eines Bildes tun nichts.
@@ -389,6 +393,7 @@ ScriptParts GameShell::script_parts() {
             effects_,
             soundtrack_,
             view_,
+            zoom_,
             follow_,
             [this](int slot) { begin_load(slot); },
             [this](const game::CellPos& c) { teleport(c); }};
@@ -449,6 +454,12 @@ void GameShell::open_window() {
     if (!window_) window_ = std::make_unique<Window>(title, ds.width, ds.height);
     window_->set_escape_closes(false);
     r_ = display_->open(*window_);
+    update_zoom_base();
+}
+
+void GameShell::update_zoom_base() {
+    zoom_.set_smooth(settings_.smooth_zoom && !original_);
+    if (!arg_value("-zoom")) zoom_.set_base(game::default_zoom(r_->height()));
 }
 
 void GameShell::open_frontend() {
@@ -687,6 +698,7 @@ void GameShell::handle_frontend_events() {
                 if (original_) d.width = 1024, d.height = 768;  // die gewählte Auflösung wird nur gespeichert
                 // Die Aufnahme bleibt in 1920x1080, auch wenn der Lauf die Optionen bestätigt.
                 const bool ok = rec_ || display_->apply(*r_, d);
+                update_zoom_base();
                 const bool saved = settings_file_allowed() && save_settings(ini_, e.settings);
                 log_line("Sitzung: Einstellungen übernommen (%s), %s", ok ? "Anzeige umgestellt" : "Anzeige abgelehnt",
                          saved ? "gespeichert" : "nicht gespeichert");
@@ -888,8 +900,11 @@ void GameShell::frame_loading() {
     view_.width = r_->width();
     view_.height = r_->height();
     const char* zoom_arg = arg_value("-zoom");
-    zoom_base_ = zoom_arg ? (std::max)(0.25, std::atof(zoom_arg)) : game::default_zoom(view_.height);
-    view_.zoom = zoom_base_;
+    zoom_ = game::ZoomControl(zoom_arg ? (std::max)(game::ZoomControl::kMin, std::atof(zoom_arg))
+                                       : game::default_zoom(view_.height),
+                              settings_.smooth_zoom && !original_ ? game::ZoomSmoothing::Smooth
+                                                                  : game::ZoomSmoothing::Stepwise);
+    view_.zoom = zoom_.zoom();
     follow_ = true;
     game_time_ = 0;
     std::vector<int> cues = session_->host().take_movies();
@@ -1056,14 +1071,19 @@ void GameShell::frame_game(const UiInput& in, double dt) {
     // Internes Menü (#3795, HANDBUCH 37): die Taste menu_key (Vorgabe F10) öffnet und schließt es, solange es offen
     // ist, gehören ihm die Tasten wie dem Chat. Jede Taste wird hier genau einmal je Bild abgefragt (KeyEdges).
     const bool manual_keys = this->manual() && !gf.chat_used;
-    const int wheel = this->manual() ? window_->take_wheel() / 120 : 0;  // Rasten; ein Rad außerhalb des Menüs verfällt
+    const int wheel_delta = this->manual() ? window_->take_wheel() : 0;
+    const int wheel = wheel_delta / 120;  // Rasten für Menülisten, ein Rad außerhalb des Menüs zoomt die Welt
     // Weltkarte und Questbuch zeichnen über dem Menü: bei ihnen gibt es keines.
     const bool covered = maps_.world_open() || book_.is_open();
     gf.menu_keys = menu_play_.menu_input(running && !covered, manual_keys, wheel);
     if (!running || covered) menu_play_.close();
     gf.menu_typing = menu_play_.is_open();
-    portal_view_.set_map_mode(stone_map_wanted());
     gf.chat_open = gf.chat_used || net_->chat_open() || gf.menu_typing;
+    zoom_.set_smooth(settings_.smooth_zoom && !original_);  // F10 can change it while playing
+    if (running && !covered && !gf.chat_open) zoom_.wheel(double(wheel_delta) / 120.0);
+    zoom_.advance(dt);
+    view_.zoom = zoom_.zoom();
+    portal_view_.set_map_mode(stone_map_wanted());
     // Spieloberfläche (engine/hud): erst die Logik, gezeichnet wird nach der Welt. Sie nimmt Klicks über Leiste
     // und Fenstern, die Tasten I, C, Leertaste und Esc, solange ein Fenster offen ist.
     if (running && s.has_character() && !(interact_ && interact_->window_open())) {
@@ -1235,9 +1255,9 @@ bool GameShell::world_input(const UiInput& in, const GameFrame& gf) {
 }
 
 void GameShell::world_keys() {
-    if (keys_.edge(*window_, VK_PRIOR)) view_.zoom = (std::min)(4.0, view_.zoom * 1.25);
-    if (keys_.edge(*window_, VK_NEXT)) view_.zoom = (std::max)(0.25, view_.zoom / 1.25);
-    if (window_->key_down(VK_HOME)) view_.zoom = zoom_base_;
+    if (keys_.edge(*window_, VK_PRIOR)) zoom_.step(1);
+    if (keys_.edge(*window_, VK_NEXT)) zoom_.step(-1);
+    if (window_->key_down(VK_HOME)) zoom_.reset();
     if (key_active(keys_now(), KeyAction::Follow, settings_.menu_key, [this](int vk) { return window_->key_down(vk); }))
         follow_ = true;
     // Das eigene Pferd rufen, besteigen oder absteigen (Knopf der Bildnisspalte im Original, Vorgabe H).
@@ -1663,7 +1683,10 @@ int GameShell::run() {
                 now, frame_ms,
                 {view_, *session_, *scene_, *actors_, *actor_models_, *lookup_, *item_pictures_, *window_, r_->name()});
         handle_requests();
+        // Headless runs drive their own fixed steps; only interactive play waits for the frame cap.
+        if (!auto_.on && !rec_ && !script_driver_.on()) pacer_.wait(settings_.fps_limit, r_->display().vsync);
         if (auto_.showcase) {
+            pacer_.request_fine_timers();
             const bool film = st == State::Logos || st == State::Movie;
             const double due = tempo_.wait_until(clock.seconds(), film, done_at_ >= 0);
             while (clock.seconds() < due) sleep_ms(1);
@@ -1801,6 +1824,7 @@ void GameShell::handle_display_toggle() {
         return;
     }
     if (!display_->handle_toggle(*window_, *r_) || !fe_) return;
+    update_zoom_base();
     // Alt+Enter merkt sich den Modus wie die Optionen (sacred.ini), damit der nächste Start so beginnt.
     UiSettings s = fe_->settings();
     s.mode = r_->display().mode;

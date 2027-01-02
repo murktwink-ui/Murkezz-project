@@ -39,7 +39,8 @@ target_link_libraries(sacred_engine PUBLIC anvil::lobby)
 target_link_libraries(sacred_engine PUBLIC anvil::lua)
 if(WIN32)
   # gdi32/user32: Fenster und Bildausgabe per StretchDIBits (engine/platform/window.cpp), auf jedem XP vorhanden.
-  target_link_libraries(sacred_engine PUBLIC gdi32 user32)
+  # winmm: 1 ms Zeitauflösung für den Bildratenbegrenzer (engine/core/frame_pacer.cpp).
+  target_link_libraries(sacred_engine PUBLIC gdi32 user32 winmm)
   # dsound/msacm32: Ton über DirectSound 8 und MP3 über den ACM-Codec von Windows (engine/audio/), beide auf jedem XP SP3 vorhanden.
   target_link_libraries(sacred_engine PUBLIC dsound msacm32)
   # strmiids/ole32: Filme über DirectShow (engine/video/). strmiids enthält nur GUID-Konstanten (keine DLL), ole32 (CoCreateInstance) ist auf jedem XP da; Filter und Codecs kommen zur Laufzeit per CoCreateInstance.

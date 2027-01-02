@@ -136,6 +136,12 @@ void declare_picture(Builder& b) {
     renderer_values.push_back("gdi");
     re::launcher::add_renderer(b.model, "game", "", renderer_values, b.defaults.renderer);
     re::launcher::add_vsync(b.model, "game", "", b.defaults.vsync);
+    b.ini(Kind::Number, "fps_limit", "Frame rate limit (0 = unlimited)")
+        .with_range(0, 240)
+        .with_help("Caps the frame rate when vertical sync is off, 0 to 240.")
+        .whole = true;
+    b.ini(Kind::Check, "smooth_zoom", "Smooth zoom")
+        .with_help("The mouse wheel and PageUp/PageDown glide to the new scale. Off in original mode.");
 
     b.group = "Interface";
     b.ini(Kind::Choice, "ui_scale", "Interface size")

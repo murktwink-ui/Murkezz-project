@@ -27,6 +27,7 @@
 #include "game/start.h"
 #include "game/terrain.h"
 #include "game/test_script.h"
+#include "game/zoom.h"
 #include "model/mdl.h"
 #include "platform/window.h"
 #include "preview.h"
@@ -55,7 +56,7 @@ struct PreviewControl {
     game::Terrain& terrain;
     game::Game& game;
     game::View& view;
-    double zoom_base = 1.0;
+    game::ZoomControl zoom{1.0, game::ZoomSmoothing::Smooth};
     bool follow = true;
     bool prev_left = false, prev_keys[4] = {}, prev_zin = false, prev_zout = false;
     double press_time = -1, reorder = 0;
@@ -101,7 +102,7 @@ struct PreviewControl {
                     follow = true;
                     break;
                 case game::ScriptStep::Kind::Zoom:
-                    view.zoom = (std::max)(0.25, s.v[0]);
+                    zoom.set(s.v[0]);
                     break;
                 case game::ScriptStep::Kind::Shot:
                     shots.push_back(s.text);
@@ -147,14 +148,15 @@ struct PreviewControl {
         }
         if (key('F')) follow = true;
         const bool zin = key(VK_PRIOR), zout = key(VK_NEXT);
-        if (zin && !prev_zin) view.zoom = (std::min)(4.0, view.zoom * 1.25);
-        if (zout && !prev_zout) view.zoom = (std::max)(0.25, view.zoom / 1.25);
+        if (zin && !prev_zin) zoom.step(1);
+        if (zout && !prev_zout) zoom.step(-1);
         prev_zin = zin;
         prev_zout = zout;
-        if (key('0')) view.zoom = zoom_base;
+        if (key('0')) zoom.reset();
         const int wheel = window.take_wheel();  // Mausrad (Window, WM_MOUSEWHEEL)
-        if (manual && wheel != 0)
-            view.zoom = (std::max)(0.25, (std::min)(4.0, view.zoom * std::pow(1.1, wheel / 120.0)));
+        if (manual && wheel != 0) zoom.wheel(wheel / 120.0);
+        zoom.advance(dt);
+        view.zoom = zoom.zoom();
         bool* toggles[4] = {&scene.draw_floors, &scene.draw_statics, &scene.draw_shadows, &scene.draw_liquids};
         for (int i = 0; i < 4; ++i) {
             const bool k = key(VK_F1 + i);
@@ -258,7 +260,7 @@ int preview_game(const Options& opt, const Vfs& vfs) {
     double zoom_base = zoom_arg ? (std::max)(0.25, std::atof(zoom_arg)) : game::default_zoom(view.height);
     view.zoom = zoom_base;
     view.center_on_units(game.hero().x, game.hero().y);
-    PreviewControl control{terrain, game, view, zoom_base};
+    PreviewControl control{terrain, game, view, game::ZoomControl(zoom_base, game::ZoomSmoothing::Smooth)};
 
     std::unique_ptr<game::TestScriptPlayer> script;
     if (const char* s = arg_value("-script"))
