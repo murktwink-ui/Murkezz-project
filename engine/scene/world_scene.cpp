@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/frame_timer.h"
 #include "scene/streamer.h"
 
 namespace sacred::scene {
@@ -472,6 +473,7 @@ void WorldScene::draw_entry(const Entry& e, const std::vector<SceneObject>& obje
         case 0x40: {
             const SceneObject& o = objects[size_t(e.object_index)];
             if (o.draw) {
+                FramePhase phase(FrameTimer::Phase::Actors);
                 o.draw(r_);
                 // Das Objekt stellt Filter und Alphatest selbst; danach wieder bekannt setzen.
                 r_.set_filter(filter_);
