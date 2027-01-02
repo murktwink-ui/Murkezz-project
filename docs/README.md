@@ -16,6 +16,7 @@ Eine Zeile je Datei. Suchen mit `git grep "Begriff" docs`.
 - [building.md](building.md): requirements, build and test commands, command line, autopilot, master server, folders (English)
 - [macos.md](macos.md): nativer macOS-Build
 - [testing.md](testing.md): what testers can play, with videos of the original (English)
+- [frame-cost.md](frame-cost.md): crowded outdoor frame cost, optional phase timer and actor path optimizations (English)
 
 ## Spiel durchspielen
 

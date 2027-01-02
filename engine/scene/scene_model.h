@@ -119,15 +119,63 @@ private:
     // One model serves many creatures, each with its own motion: every binding is built once.
     const AnimationBinding& binding_for(const std::shared_ptr<const GrnFile>& motion);
     std::vector<std::pair<std::shared_ptr<const GrnFile>, AnimationBinding>> bindings_;
-    // The positions a pass draws, each once: all a hit frame without pixels needs. Built on first use.
-    const std::vector<uint32_t>& pass_positions(size_t pass);
-    std::vector<std::vector<uint32_t>> pass_positions_;
+    // Vorberechnete Zuordnung eines Durchgangs auf eindeutige Positionen und Normalen, einmal je Modell.
+    struct PassCache {
+        struct Triangle {
+            uint32_t pos[3] = {};
+            uint32_t normal[3] = {};
+            float u[3] = {}, v[3] = {};
+        };
+        std::vector<uint32_t> positions;  // sortiert, eindeutig
+        struct NormalKey {
+            uint32_t position, normal;
+        };
+        std::vector<NormalKey> normals;  // sortiert, eindeutig
+        std::vector<Triangle> triangles;
+        size_t corners = 0;
+        size_t pos_begin = 0, norm_begin = 0, tri_begin = 0;  // Abschnitt im flachen Pose-Cache
+    };
+    const PassCache& pass_cache(size_t pass);
+    std::vector<PassCache> pass_cache_;
+    const std::vector<std::vector<uint32_t>>& used_positions();
+    std::vector<std::vector<uint32_t>> used_positions_;
+    // Gedrehte Positionen, Normalen und Eckfarben der letzten Pose; Schatten und draw teilen sich die Arbeit.
+    void prepare_pose(float a, float b, float ambient);
+    bool pose_ready_ = false;
+    float pose_a_ = 0, pose_b_ = 0, pose_ambient_ = -1;
+    const GrnFile* pose_motion_ = nullptr;
+    const GrnFile* pose_from_ = nullptr;
+    float pose_t_ = 0, pose_from_time_ = 0, pose_weight_ = 1;
+    bool pose_blended_ = false;
+    // Letzte Skinning-Pose: gleiche Bewegung zur gleichen Zeit braucht kein zweites Skinning (auch über Tick-Grenzen).
+    bool skinned_ready_ = false;
+    const GrnFile* skinned_motion_ = nullptr;
+    const GrnFile* skinned_from_ = nullptr;
+    float skinned_t_ = 0, skinned_from_time_ = 0, skinned_weight_ = 1;
+    bool skinned_blended_ = false;
+    std::vector<Vec3> pos_rot_;
+    std::vector<Vec3> norm_rot_;
+    std::vector<uint32_t> norm_light_;
+    std::vector<uint32_t> face_light_;  // Ersatzlicht für ausgeartete Normalen, je Dreieck
+    Vec3 to_light_{0, 0, 1};
+    struct ScreenPos {
+        float x, y, z, toward;
+    };
+    struct FlatPos {
+        float x, y;
+    };
+    // Bildschirmpositionen je eindeutiger Position, geteilt zwischen Schatten und draw.
+    void ensure_screen(float s, float ox, float oy, float h, float vs, float vc, float foot_toward, float depth_scale);
+    bool screen_ready_ = false;
+    float screen_key_[8] = {};
+    std::vector<ScreenPos> screen_pos_;
+    std::vector<FlatPos> shadow_pos_;
     std::shared_ptr<const GrnFile> from_motion_;
     AnimationBinding from_binding_;
     std::vector<Mat34> inverse_bind_, bind_world_, world_;
     std::vector<SkinnedMesh> skinned_;
     std::vector<int> texture_index_;  // je Durchgang texture.pak-Eintrag, -1 keine, -2 offen
-    std::vector<Vertex> verts_, under_;
+    std::vector<Vertex> verts_, shadow_verts_, under_;
 };
 
 }  // namespace sacred::scene
