@@ -1,5 +1,6 @@
 #include "core/frame_pacer.h"
 
+#include "platform/os.h"  // <windows.h> first: mmsystem.h of the SDK v7.1A needs FAR and NEAR from it
 #ifdef _WIN32
 #include <mmsystem.h>
 #endif
