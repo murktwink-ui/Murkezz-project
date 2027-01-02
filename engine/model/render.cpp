@@ -220,12 +220,15 @@ void skin_meshes(const GrnFile& model, const std::vector<Mat34>& inverse_bind, c
     std::vector<Mat34> skin;
     for (size_t m = 0; m < model.meshes.size(); ++m) {
         const GrnMesh& mesh = model.meshes[m];
+        skin.reserve(mesh.bones.size());  // Schritt 2: Puffer der Models wiederholen, nicht je Pose neu anfordern
         skin.resize(mesh.bones.size());
         for (size_t k = 0; k < mesh.bones.size(); ++k) {
             const uint32_t b = mesh.bones[k].bone;
             skin[k] = b < world.size() ? world[b] * inverse_bind[b] : Mat34{};
         }
         SkinnedMesh& sm = out[m];
+        sm.positions.reserve(mesh.positions.size());  // Schritt 2: wie oben
+        sm.matrices.reserve(mesh.positions.size());
         sm.positions.resize(mesh.positions.size());
         sm.matrices.resize(mesh.positions.size());
         for (uint32_t p = 0; p < mesh.positions.size(); ++p) {

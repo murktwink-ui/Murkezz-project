@@ -51,6 +51,16 @@ public:
     const std::vector<Mat34>& bind_world() const { return bind_world_; }
     // Tiefster Punkt (z in Modelleinheiten) der gezeichneten Netze in der letzten Pose, 0 ohne Netz.
     float lowest_z() const;
+    // Schritt 1: Ausdehnung der Netze: bone_radius um die Knochen der aktuellen Pose (jeder gehäute Punkt liegt
+    // innerhalb dieser Distanz), bound_radius um den Wurzelknochen (Mountpunkt eines gehaltenen Teils).
+    float bone_radius() const { return bone_radius_; }
+    float bound_radius() const { return bound_radius_; }
+    // Schritt: Culling und Caches des Actor-Draws (Skinning, Bildschirm-Ecken, Schatten, Licht). Eingeschaltet
+    // (Vorgabe): Actor ohne Veränderung der Pose werden nicht zweimal gehäutet, der Rahmen außerhalb des
+    // Bildschirms wird nicht gezeichnet. Ausgeschaltet: jeder Actor wird genau wie im unoptimierten master
+    // gezeichnet, für den Pixeltest (tests/test_actor_cull.cpp).
+    static void set_actor_perf(bool on) { actor_perf_ = on; }
+    static bool actor_perf() { return actor_perf_; }
     // Zeichnet das Modell mit Fußpunkt (Weltpixel bei Höhe 0) und Höhe in Modelleinheiten, Richtung (a, b) im
     // Modellrahmen. Texturen über lookup (Name -> texture.pak) und pages.
     void draw(Renderer& r, const game::View& v, double foot_wx, double foot_wy, double height_units, double dir_a,
@@ -102,6 +112,45 @@ public:
     void set_shimmer(uint32_t gray) { shimmer_ = gray; }
 
 private:
+    // Weltmatrizen der Pose, ohne Skinning: der Culling-Test vor dem Skinning braucht die Knochen (Schritt 1).
+    void pose_no_skin(float time);
+    void pose_blend_no_skin(const std::shared_ptr<const GrnFile>& from, float from_time, float time, float weight);
+    // Skinning der aktuellen Pose; die gleiche Pose wird nicht zweimal berechnet (Schritt 3).
+    void skin_pose();
+    // Weltmatrizen setzen, ohne zu skinnen (liegende Gegenstände, art 1010 vor dem Culling).
+    void set_world(const std::vector<Mat34>& world);
+    // Wahre: der ganze Actor (Knochen der aktuellen Pose um radius, dazu das Zubehör) liegt außerhalb des
+    // Bildschirms; dann bringt weder Skinning noch Schatten noch Zeichen Pixel (Schritt 1).
+    bool entirely_off_screen(const game::View& v, double foot_wx, double foot_wy, double height_units, double dir_a,
+                             double dir_b, double ring_half, float radius) const;
+    // Die Ecken eines Durchgangs im Bildschirmraum: für den Cache der wiederholten Darstellung (Schritt 3).
+    struct PassCache {
+        bool valid = false;
+        std::vector<Vertex> verts;
+        float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        uint32_t triangles = 0;
+    };
+    struct ScreenEntry {
+        bool valid = false;
+        std::vector<Mat34> world;  // Pose, bei der die Ecken gebaut wurden
+        double fx = 0, fy = 0, height = 0, a = 0, b = 0;
+        double cam_x = 0, cam_y = 0, zoom = 0;
+        int width = 0, screen_h = 0;
+        float ambient = 0;
+        int texture_override = -2, texture_fallback = -2;
+        bool world_depth = false;
+        std::vector<PassCache> passes;
+        bool shadow_valid = false;
+        std::vector<Vertex> shadow;
+    };
+    // Wie draw und draw_shadow die Ecken wiederholen: gleiche Pose, Lage, Kamera und Zeichenzustand.
+    static constexpr int kScreenEntries = 4;
+    ScreenEntry* screen_find(const game::View& v, double foot_wx, double foot_wy, double height_units, double dir_a,
+                             double dir_b);
+    void screen_key(ScreenEntry& e, const game::View& v, double foot_wx, double foot_wy, double height_units,
+                    double dir_a, double dir_b);
+    ScreenEntry screen_[kScreenEntries];
+    int screen_next_ = 0;
     // Zeichnet die Unterlage eines Durchgangs, dessen Ecken in verts_ stehen, und lässt darin nur die Vorderseiten.
     void draw_effect_layer(Renderer& r, const TexRef& main);
     void draw_glow(Renderer& r, const TexRef& main);
@@ -125,9 +174,15 @@ private:
     std::shared_ptr<const GrnFile> from_motion_;
     AnimationBinding from_binding_;
     std::vector<Mat34> inverse_bind_, bind_world_, world_;
+    std::vector<Mat34> skinned_world_;  // Welt der letzten Skinning (Schritt 3: gleiche Pose nicht zweimal)
+    float bone_radius_ = 0;             // größter Abstand eines Netzpunkts von dem Knochen, der ihn trägt
+    float bound_radius_ = 0;            // Ausdehnung der Netze um den Wurzelknochen (Schritt 1)
     std::vector<SkinnedMesh> skinned_;
     std::vector<int> texture_index_;  // je Durchgang texture.pak-Eintrag, -1 keine, -2 offen
     std::vector<Vertex> verts_, under_;
+    size_t max_verts_ = 0;                 // größte Eckenzahl eines Durchgangs (Schritt 2: Puffer einmal anfordern)
+    std::vector<uint8_t> light_cache_;     // Licht je Position (Schritt 4), 0xFF: noch nicht berechnet
+    static bool actor_perf_;               // Schritt: Culling und Caches des Actor-Draws
 };
 
 }  // namespace sacred::scene

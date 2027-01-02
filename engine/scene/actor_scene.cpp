@@ -117,11 +117,11 @@ void hang_by_neck(SceneModel& m, const std::optional<Mat34>& hand) {
     const Mat34 move = *hand * inverse(m.world()[size_t(neck)]);
     std::vector<Mat34> world = m.world();
     for (Mat34& w : world) w = move * w;
-    m.pose_from_world(world);
+    m.set_world(world);  // Schritt 1: die Weltmatrizen ohne Skinning setzen, der Culling-Test kommt danach
 }
 
 SceneObject make_object(const Placement& p, const game::View& v, TextureLookup* lookup, TexturePages* pages,
-                        const std::shared_ptr<std::vector<ActorHit>>& hits) {
+                        const std::shared_ptr<std::vector<ActorHit>>& hits, int* culled = nullptr) {
     SceneObject o;
     o.cx = p.cx;
     o.cy = p.cy;
@@ -130,30 +130,47 @@ SceneObject make_object(const Placement& p, const game::View& v, TextureLookup* 
         o.fade_x = float(v.screen_x(p.fx));
         o.fade_y = float(v.screen_y(p.fy) - (p.height * game::kModelPixels * game::kViewCos + kFadePointUp) * v.zoom);
     }
-    o.draw = [p, v, lookup, pages, hits](Renderer& r) {
+    o.draw = [p, v, lookup, pages, hits, culled](Renderer& r) {
         SceneModel& m = *p.am->model;
         double height = p.height;
         if (p.lying) {
             const Mat34 turn = rotation_xyz(p.tilt);
             std::vector<Mat34> world = m.bind_world();
             for (Mat34& w : world) w = turn * w;
-            m.pose_from_world(world);
+            m.set_world(world);
             p.am->static_posed = false;
+            m.skin_pose();
             // Manche Modelle stehen in Tragehöhe (Magierstäbe): schwebend wird ein liegendes Teil auf den Boden gesetzt
             // (vermutet, interact/ground_pose.h).
             height -= (std::max)(0.0f, m.lowest_z());
         } else if (p.still) {
             if (!p.am->static_posed) {
                 m.set_motion(nullptr);
-                m.pose(0);
+                m.pose_no_skin(0);
                 p.am->static_posed = true;
             }
         } else {
             m.set_motion(p.motion);
-            m.pose_blend(p.from, p.from_t, p.t, p.weight);
+            m.pose_blend_no_skin(p.from, p.from_t, p.t, p.weight);
             hang_by_neck(m, p.hang);
             p.am->static_posed = false;
         }
+        // Schritt 1: der ganze Actor außerhalb des Bildschirms — nicht skinnen, keine Schatten, kein Zeichen.
+        // Die Ausdehnung um die Knochen reicht für das Modell; das Zubehör hängt an einem Knochen und bringt
+        // seine eigene Ausdehnung mit (scene_model.h). Mit Fade (Held, Begleiter, Kämpfende) nicht cullen: die
+        // Fade-Quadrat um den Actor steht in world_scene und ragt über den Rahmen der Netze hinaus.
+        float radius = m.bone_radius();
+        if (p.pieces)
+            for (const ScenePiece& piece : *p.pieces)
+                if (piece.am && piece.am->model) radius = (std::max)(radius, piece.am->model->bound_radius());
+        if (p.rider && p.rider->am && p.rider->am->model)  // der Reiter sitzt auf dem Actor, bringt seine
+            radius = (std::max)(radius, p.rider->am->model->bound_radius());  // Ausdehnung mit (Schritt 1)
+        if (culled && SceneModel::actor_perf() && !p.fades &&
+            m.entirely_off_screen(v, p.fx, p.fy, height, p.a, p.b, p.ring_half, radius)) {
+            ++*culled;
+            return;
+        }
+        if (!p.lying) m.skin_pose();
         // Ein liegender Gegenstand zeigt die Textur seines Typs, auch wenn das Modell eine eigene nennt (Tränke
         // gleicher Form in anderer Farbe).
         m.texture_fallback = p.texture;
@@ -500,7 +517,7 @@ void ActorScene::collect(const game::View& v, double now, std::vector<SceneObjec
             p.hit.id = c.id;
             if (s_.has_combat() && !p.hang) p.ring = s_.combat().health_ring(c.id);
             p.ring_half = ring_half_side(t.hit_size, p.ring.reach);
-            out.push_back(make_object(p, v, lookup, pages, hits_));
+            out.push_back(make_object(p, v, lookup, pages, hits_, &stats_.culled));
             ++stats_.creatures;
         }
     }
@@ -558,7 +575,7 @@ void ActorScene::collect(const game::View& v, double now, std::vector<SceneObjec
             p.cy = ob.cy;
             p.hit.kind = ActorHit::Object;
             p.hit.id = ob.id;
-            out.push_back(make_object(p, v, lookup, pages, hits_));
+            out.push_back(make_object(p, v, lookup, pages, hits_, &stats_.culled));
             ++stats_.objects;
         }
     }
