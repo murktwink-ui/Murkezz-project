@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <cmath>
 
+#include "core/frame_timer.h"
 #include "model/item_effect.h"
 
 namespace sacred::scene {
@@ -58,6 +59,7 @@ float looped(float time, float duration) {
 }  // namespace
 
 void SceneModel::pose_blend(const std::shared_ptr<const GrnFile>& from, float from_time, float time, float weight) {
+    FramePhase phase(FrameTimer::Phase::Skinning);
     if (!from || !motion_ || weight >= 1) {
         pose(time);
         return;
@@ -73,6 +75,7 @@ void SceneModel::pose_blend(const std::shared_ptr<const GrnFile>& from, float fr
 }
 
 void SceneModel::pose(float time) {
+    FramePhase phase(FrameTimer::Phase::Skinning);
     const float t = looped(time, duration());
     pose_world(model_.skeleton, motion_ ? &motion_->animation : nullptr, motion_ ? &binding_ : nullptr, t, scale_,
                world_);
@@ -80,6 +83,7 @@ void SceneModel::pose(float time) {
 }
 
 void SceneModel::pose_from_world(const std::vector<Mat34>& world) {
+    FramePhase phase(FrameTimer::Phase::Skinning);
     if (world.size() == world_.size()) world_ = world;
     skin_meshes(model_, inverse_bind_, world_, skinned_);
 }
@@ -156,6 +160,7 @@ constexpr float kShadowZ = 0.999f;
 
 void SceneModel::draw_shadow(Renderer& r, const game::View& v, double foot_wx, double foot_wy, double height_units,
                              double dir_a, double dir_b) {
+    FramePhase phase(FrameTimer::Phase::Shadows);
     if (!r.rasterizes()) return;
     const float s = float(game::kModelPixels * v.zoom);
     const float ox = float(v.screen_x(foot_wx)), oy = float(v.screen_y(foot_wy));
