@@ -119,18 +119,6 @@ Mat34 blend_matrix(const GrnMesh& mesh, uint32_t position, const std::vector<Mat
 
 namespace {
 
-void skin_position(const GrnMesh& mesh, uint32_t p, const std::vector<Mat34>& skin, SkinnedMesh& sm) {
-    if (mesh.rigid() || p + 1 >= mesh.weight_start.size())
-        sm.matrices[p] = skin.empty() ? Mat34{} : skin[0];
-    else
-        sm.matrices[p] = blend_matrix(mesh, p, skin);
-    sm.positions[p] = sm.matrices[p].transform_point(mesh.positions[p]);
-}
-
-}  // namespace
-
-namespace {
-
 bool mesh_drawn(const GrnFile& f, uint32_t mesh, bool color_passes) {
     for (const GrnPass& p : f.passes) {
         if (p.mesh != mesh) continue;
@@ -218,16 +206,16 @@ void ModelInstance::update(float time) {
     }
     pose_world(model_.skeleton, motion_ ? &motion_->animation : nullptr, motion_ ? &binding_ : nullptr, t, scale_,
                world_);
-    skin_meshes(model_, inverse_bind_, world_, skinned_, &used_);
+    skin_meshes(model_, inverse_bind_, world_, skinned_);
 }
 
 void ModelInstance::pose_from_world(const std::vector<Mat34>& world) {
     if (world.size() == world_.size()) world_ = world;
-    skin_meshes(model_, inverse_bind_, world_, skinned_, &used_);
+    skin_meshes(model_, inverse_bind_, world_, skinned_);
 }
 
 void skin_meshes(const GrnFile& model, const std::vector<Mat34>& inverse_bind, const std::vector<Mat34>& world,
-                 std::vector<SkinnedMesh>& out, const std::vector<std::vector<uint32_t>>* used) {
+                 std::vector<SkinnedMesh>& out) {
     out.resize(model.meshes.size());
     std::vector<Mat34> skin;
     for (size_t m = 0; m < model.meshes.size(); ++m) {
@@ -240,10 +228,9 @@ void skin_meshes(const GrnFile& model, const std::vector<Mat34>& inverse_bind, c
         SkinnedMesh& sm = out[m];
         sm.positions.resize(mesh.positions.size());
         sm.matrices.resize(mesh.positions.size());
-        if (used && m < used->size() && !(*used)[m].empty()) {
-            for (uint32_t p : (*used)[m]) skin_position(mesh, p, skin, sm);
-        } else {
-            for (uint32_t p = 0; p < mesh.positions.size(); ++p) skin_position(mesh, p, skin, sm);
+        for (uint32_t p = 0; p < mesh.positions.size(); ++p) {
+            sm.matrices[p] = blend_matrix(mesh, p, skin);
+            sm.positions[p] = sm.matrices[p].transform_point(mesh.positions[p]);
         }
     }
 }

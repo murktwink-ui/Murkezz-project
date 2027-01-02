@@ -174,7 +174,6 @@ const char* const kNoControl[] = {
     "-showcase-sound",
     "-showcase-hold",
     "-showcase-nomusic",
-    "-frame-timer",
     "-showcase-record",
 };
 
