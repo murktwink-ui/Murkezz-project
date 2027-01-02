@@ -93,9 +93,10 @@ struct SkinnedMesh {
 };
 
 // Skinning aller Netze zu einer Pose (world: Weltmatrix je Knochen), gemeinsam für ModelInstance und
-// scene::SceneModel. out bekommt je Netz einen Eintrag.
+// scene::SceneModel. out bekommt je Netz einen Eintrag. used grenzt auf die tatsächlich gezeichneten Positionen
+// ein (nullptr: alle); die übrigen Einträge bleiben unbenutzt.
 void skin_meshes(const GrnFile& model, const std::vector<Mat34>& inverse_bind, const std::vector<Mat34>& world,
-                 std::vector<SkinnedMesh>& out);
+                 std::vector<SkinnedMesh>& out, const std::vector<std::vector<uint32_t>>* used = nullptr);
 
 // Ein Modell mit optional gebundener Bewegung, Pose und gehäuteten Ecken.
 class ModelInstance {
